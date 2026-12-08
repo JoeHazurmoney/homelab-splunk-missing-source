@@ -324,14 +324,41 @@ function Set-LabPcForwarderStartMode {
     Invoke-LabSsh -HostAlias $LabConfig.Controller -Command 'bash -s' -StdinText ($body + "`n")
 }
 
-function Start-LabPcForwarder {
-    # TODO(#76, "Needs an OK", item 2): the way to skip the PC's stored event-log backlog is not decided.
-    # Until then this is a plain start, and the stored events since the last stop WILL be sent.
-    [CmdletBinding(SupportsShouldProcess)]
-    [OutputType([int])]
-    param()
-    if (-not $PSCmdlet.ShouldProcess($LabConfig.PcInventoryName, 'Start the forwarder (Ansible start tag)')) { return 0 }
-    Invoke-LabAnsible -Tags 'start' -Limit $LabConfig.PcInventoryName
+function ConvertFrom-LabAnsibleScriptOutput {
+    # An ad-hoc `ansible -m script` run prints "<host> | CHANGED => { json }". Returns the json's stdout,
+    # or the text as it is when there is no json (an unreachable host, for example).
+    [OutputType([string])]
+    param([string]$Text)
+    $from = $Text.IndexOf('{')
+    $to = $Text.LastIndexOf('}')
+    if ($from -ge 0 -and $to -gt $from) {
+        try { return [string](($Text.Substring($from, $to - $from + 1) | ConvertFrom-Json).stdout) } catch { Write-Verbose 'the ansible output is not json' }
+    }
+    $Text
+}
+
+function Invoke-LabPc {
+    # Runs lab-pc.ps1 <action> on the PC with admin rights, through the controller's Ansible. The
+    # forwarder's folders are admin-only, and this shell is usually not elevated.
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][ValidateSet('status', 'skip')][string]$Action,
+        [ValidateRange(1, 3600)][int]$Seconds = 60
+    )
+    $run = $Action
+    if ($Action -eq 'skip') { $run = "skip $Seconds" }
+    $ps1 = [IO.File]::ReadAllText((Join-Path $script:LabCommonDir 'lab-pc.ps1'))
+    $body = @(
+        "$(Get-LabAnsiblePrefix) || exit 1"
+        't=$(mktemp --suffix=.ps1) || exit 1'
+        "trap 'rm -f `$t' EXIT"
+        "cat > `$t <<'LAB_PC_EOF'"
+        $ps1.TrimEnd()
+        'LAB_PC_EOF'
+        "ansible $($LabConfig.PcInventoryName) -m ansible.builtin.script -a `"`$t $run`" < /dev/null"
+    ) -join "`n"
+    $r = Invoke-LabSsh -HostAlias $LabConfig.Controller -Command 'bash -s' -StdinText ($body + "`n")
+    ConvertFrom-LabHostOutput -Text (ConvertFrom-LabAnsibleScriptOutput -Text $r.Output) -SshExitCode $r.ExitCode
 }
 
 function Get-LabPcService {

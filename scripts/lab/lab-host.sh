@@ -18,10 +18,11 @@ RSYSLOG_QUEUE_NAME='wd2l_fwd*'
 SPOOL_DIR=/var/lib/wd2l/spool
 UF_UNIT=SplunkForwarder.service
 UF_HOME=/opt/splunkforwarder
-UF_FISHBUCKET=$UF_HOME/var/lib/splunk/fishbucket
-UF_TAIL_APP=$UF_HOME/etc/apps/hl_lab_tail
+UF_SINK_APP=$UF_HOME/etc/apps/000_hl_lab_sink
+UF_SINK_PORT=19997
 PROBE_TIMER=hl-devprobe.timer
 
+# The forwarder folders are closed to other users, so even a test for one needs sudo.
 # Privileged commands. stdin is closed so nothing can swallow the rest of a script read by `bash -s`.
 priv() { sudo -n "$@" </dev/null; }
 
@@ -233,33 +234,100 @@ act_uf_boot() {
     printf 'uf_enabled=%s\n' "$(systemctl is-enabled "$UF_UNIT" 2>/dev/null || true)"
 }
 
-act_uf_tail_on() {
-    have_unit "$UF_UNIT" || fail 'no forwarder on this host'
-    [ -d "$UF_HOME/etc/apps" ] || fail "$UF_HOME/etc/apps not found"
-    [ "$(unit_state "$UF_UNIT")" = active ] && fail 'the forwarder is running: stop it first'
-    # The fishbucket holds each file's read position. Without it, followTail starts at the end.
-    if [ -d "$UF_FISHBUCKET" ]; then
-        priv rm -rf -- "$UF_FISHBUCKET" || fail 'could not remove the fishbucket'
-        echo 'fishbucket=removed'
-    else
-        echo 'fishbucket=absent'
-    fi
-    priv mkdir -p -- "$UF_TAIL_APP/local" || fail 'could not create the tail app'
-    printf '[default]\nfollowTail = 1\n' | sudo -n tee "$UF_TAIL_APP/local/inputs.conf" >/dev/null \
-        || fail 'could not write inputs.conf'
-    # Same owner as the other apps. The splunk CLI is never run here (not as root, on a forwarder).
-    priv chown -R --reference="$UF_HOME/etc/apps" -- "$UF_TAIL_APP" || fail 'could not set the owner'
-    priv restorecon -R "$UF_TAIL_APP" >/dev/null 2>&1 || true
-    echo 'tail_app=created'
+# A local listener that reads and throws away whatever the forwarder sends. It runs until SIGTERM.
+sink_program() {
+    cat <<'LAB_SINK_EOF'
+import selectors
+import signal
+import socket
+import sys
+
+stop = []
+signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
+srv = socket.socket()
+srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+srv.bind(("127.0.0.1", int(sys.argv[1])))
+srv.listen(8)
+srv.setblocking(False)
+sel = selectors.DefaultSelector()
+sel.register(srv, selectors.EVENT_READ)
+print("sink_listening=yes", flush=True)
+total = 0
+conns = 0
+while not stop:
+    for key, _ in sel.select(1):
+        sock = key.fileobj
+        if sock is srv:
+            conn, _ = srv.accept()
+            conn.setblocking(False)
+            sel.register(conn, selectors.EVENT_READ)
+            conns += 1
+            continue
+        try:
+            data = sock.recv(1 << 20)
+        except BlockingIOError:
+            continue
+        except OSError:
+            data = b""
+        if data:
+            total += len(data)
+        else:
+            sel.unregister(sock)
+            sock.close()
+print("sink_connections=%d" % conns)
+print("skipped_bytes=%d" % total)
+LAB_SINK_EOF
 }
 
-act_uf_tail_off() {
-    if [ -d "$UF_TAIL_APP" ]; then
-        priv rm -rf -- "$UF_TAIL_APP" || fail 'could not remove the tail app'
-        echo 'tail_app=removed'
-    else
-        echo 'tail_app=absent'
+SINK_PID=''
+SINK_OUT=''
+
+# Always leaves the host clean: forwarder stopped, sink gone, temporary app removed.
+skip_cleanup() {
+    priv systemctl stop "$UF_UNIT" >/dev/null 2>&1
+    if [ -n "$SINK_PID" ]; then
+        kill -TERM "$SINK_PID" 2>/dev/null
+        wait "$SINK_PID" 2>/dev/null
+        SINK_PID=''
     fi
+    priv rm -rf -- "$UF_SINK_APP"
+}
+
+# Skips the old logs without losing the read positions. The forwarder runs for a short time with its
+# output pointed at a local sink. It reads every file to the end and saves the new positions, and
+# nothing reaches Splunk. Deleting the positions instead would make it re-read quiet files in full.
+act_uf_skip() {
+    local seconds=${1:-60} conns
+    have_unit "$UF_UNIT" || fail 'no forwarder on this host'
+    priv test -d "$UF_HOME/etc/apps" || fail "$UF_HOME/etc/apps not found"
+    [ "$(unit_state "$UF_UNIT")" = active ] && fail 'the forwarder is running: stop it first'
+    command -v python3 >/dev/null 2>&1 || fail 'python3 not found'
+    SINK_OUT=$(mktemp) || fail 'mktemp failed'
+    trap 'skip_cleanup; rm -f "$SINK_OUT"' EXIT
+
+    python3 -c "$(sink_program)" "$UF_SINK_PORT" >"$SINK_OUT" 2>&1 </dev/null &
+    SINK_PID=$!
+    sleep 2
+    grep -q '^sink_listening=yes' "$SINK_OUT" || fail "the sink did not start on port $UF_SINK_PORT"
+
+    priv mkdir -p -- "$UF_SINK_APP/local" || fail 'could not create the sink app'
+    # local/ beats every app's default/, so this wins over the role's outputs app.
+    printf '[tcpout]\ndefaultGroup = hl_lab_sink\n\n[tcpout:hl_lab_sink]\nserver = 127.0.0.1:%s\nuseACK = false\nsendCookedData = false\n' "$UF_SINK_PORT" \
+        | sudo -n tee "$UF_SINK_APP/local/outputs.conf" >/dev/null || fail 'could not write outputs.conf'
+    printf '[thruput]\nmaxKBps = 0\n' | sudo -n tee "$UF_SINK_APP/local/limits.conf" >/dev/null \
+        || fail 'could not write limits.conf'
+    # Same owner as the other apps. The splunk CLI is never run here (not as root, on a forwarder).
+    priv chown -R --reference="$UF_HOME/etc/apps" -- "$UF_SINK_APP" || fail 'could not set the owner'
+    priv restorecon -R "$UF_SINK_APP" >/dev/null 2>&1 || true
+
+    priv systemctl start "$UF_UNIT" || fail 'could not start the forwarder'
+    sleep "$seconds"
+    skip_cleanup
+    grep -E '^(sink_connections|skipped_bytes)=' "$SINK_OUT"
+    conns=$(sed -n 's/^sink_connections=//p' "$SINK_OUT")
+    [ "${conns:-0}" -gt 0 ] || fail 'the forwarder never connected to the sink, so nothing was skipped'
+    priv test -d "$UF_SINK_APP" && fail 'could not remove the sink app'
+    echo 'sink_app=removed'
 }
 
 act_probe_stop() {
@@ -290,8 +358,7 @@ main() {
         wd2l-start-send) act_wd2l_start_send ;;
         uf-no-boot) act_uf_no_boot ;;
         uf-boot) act_uf_boot ;;
-        uf-tail-on) act_uf_tail_on ;;
-        uf-tail-off) act_uf_tail_off ;;
+        uf-skip) act_uf_skip "$@" ;;
         probe-stop) act_probe_stop ;;
         probe-start) act_probe_start ;;
         *) fail "unknown action: $action" ;;

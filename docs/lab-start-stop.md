@@ -24,7 +24,7 @@ Both scripts take `-WhatIf`. It prints each step and does nothing. Try it first.
 `Start-Lab.ps1` also takes:
 
 - `-SkipVerify`: skip the Ansible check at the end.
-- `-TailSeconds <n>`: how long to let each forwarder read to the end of its files. The default is 90.
+- `-SkipSeconds <n>`: how long each forwarder gets to read past its old logs. The default is 60.
 
 Each script ends with a table. It has one row per step: the step, the target, the result and the
 seconds it took. The exit code is 1 if any row failed or was not reached.
@@ -34,8 +34,8 @@ seconds it took. The exit code is 1 if any row failed or was not reached.
 While the lab is off, logs keep arriving in a few places. If nothing empties them, they all flow into
 Splunk at the next start. That floods the indexes and confuses the data-health dashboards.
 
-So the stop script empties those places, and the start script makes each forwarder jump to the end of
-its files. The old logs are dropped on purpose. They are not sent late.
+So the stop script empties those places, and the start script makes each forwarder read past its old
+logs without sending them. The old logs are dropped on purpose. They are not sent late.
 
 The cost is a gap. The data-health dashboards will show no data for the time the lab was off. That is
 correct, because nothing was collected. The Ansible marker says the stop was planned, so it does not
@@ -48,8 +48,8 @@ raise a tamper alert.
 | rsyslog forward queue on each Linux host | Turns off the forward rule, so nothing new is queued. | Turns the rule back on last. |
 | wd2l sender and receiver spool | Stops the sender first, lets the receiver drain, then stops it. | Starts the receiver first, then the sender. |
 | Cribl persistent queue | Waits for the drain, stops Cribl, then clears the queue folder. | Starts Cribl before any data flows. |
-| Forwarder files on Linux (read position) | Nothing is dropped at stop. | Removes the saved position and reads from the end of each file. |
-| Windows event logs on the PC | See the known limit below. | See the known limit below. |
+| Forwarder files on Linux (read position) | Nothing is dropped at stop. | Reads the old lines into a local sink that throws them away. |
+| Windows event logs on the PC | Nothing is dropped at stop. | Reads the old events into a local sink that throws them away. |
 
 ## Stop order
 
@@ -58,7 +58,7 @@ raise a tamper alert.
 | 1 | Preflight, read only | Fail early if a host does not answer. |
 | 2 | rsyslog forward off | Stop new logs from entering the pipe. |
 | 3 | wd2l stop, on each host | Let what is in flight drain. |
-| 4 | Forwarders stop | The Ansible stop posts a marker first. If Splunk is down, the script stops the Linux forwarders directly. |
+| 4 | Forwarders stop | The Ansible stop posts a marker first. It is tried twice, because a busy PC forwarder can be slow to stop. If Splunk is down, the script stops the Linux forwarders directly. |
 | 5 | Forwarders off at boot | A rebooted host must not send old logs on its own. |
 | 6 | PC forwarder start type set to manual | The same reason, for the PC. |
 | 7 | Probe stop on pi5 | The probe makes test events. |
@@ -74,22 +74,32 @@ raise a tamper alert.
 | 2 | Splunk start, wait for healthy, then Cribl start | Receivers must be ready before senders. |
 | 3 | VM power policy, then VM start, receiver first | The receiver must listen before the sender sends. |
 | 4 | Probe start on pi5 | The probe is back before the forwarders. |
-| 5 | Forwarder tail mode, Ansible start, wait, tail off, Ansible restart | Skips the old logs. A forwarder that already runs is left alone. |
-| 6 | PC forwarder start | See the known limit below. |
-| 7 | wd2l receive, then send, then rsyslog forward on | Same reason as step 3. The forward rule goes last. |
-| 8 | Ansible verify | Proves the lab is healthy. `-SkipVerify` skips it. |
+| 5 | Forwarder skip on each host, then Ansible start | Skips the old logs, on the Linux hosts and the PC. A forwarder that already runs is left alone. |
+| 6 | wd2l receive, then send, then rsyslog forward on | Same reason as step 3. The forward rule goes last. |
+| 7 | Ansible verify | Proves the lab is healthy. It is tried up to four times, a minute apart, because the first data takes a while to arrive. `-SkipVerify` skips it. |
 
 The start script does not turn the forwarders back on at boot. That is deliberate. Only
 `Start-Lab.ps1` should start them, so a reboot cannot send old logs.
 
-## Known limit: the PC's event logs
+## How the skip works
 
-The PC forwarder reads Windows event logs. Windows keeps those logs while the lab is off. When the
-forwarder starts, it can send everything since the last stop.
+A forwarder remembers how far it read in each file and each event log. Those saved positions are
+kept. For a short time, the start script points the forwarder's output at a local sink. The sink
+is a small listener on the same host that throws away what it receives.
 
-The script cannot skip that backlog yet. Issue #76 tracks the choice of method. Until it is settled,
-`Start-Lab.ps1` starts the PC forwarder and adds a warning row to the table. The warning names issue
-\#76. The exit code stays 0.
+The forwarder reads every source to the end and saves the new positions. Nothing reaches Splunk.
+After `-SkipSeconds`, the script stops the forwarder and removes the temporary app. Then Ansible
+starts the forwarder normally, and it sends only what is new.
+
+- **Linux hosts:** `lab-host.sh uf-skip` adds the app `000_hl_lab_sink` and runs the sink with the
+  host's own `python3`.
+- **The PC:** `lab-pc.ps1 skip` does the same. It runs through Ansible from pi5, because the
+  forwarder's files are admin-only on the PC.
+
+The table shows `skipped_bytes` for each host. That is how much old data was thrown away.
+
+The saved positions are never deleted. Without them, a forwarder reads quiet files again from the
+first line, and months of old logs reach Splunk.
 
 ## If a step fails
 
@@ -115,8 +125,10 @@ or mixed. `QUEUED:` says none, or lists what still waits.
   host needs `sudo -n` to work.
 - **VM teardown is separate.** The testbed project builds and removes the VMs. These scripts only
   power them on and off.
-- **Approval needed.** The backlog skip may move aside the rsyslog rule `90-wd2l.conf`. The lab owner
-  must approve that first. It is item 1 in issue #76.
+- **An install run turns boot start back on.** The role's install tasks enable the forwarder at boot,
+  on Linux and on the PC. After an install run, run `Stop-Lab.ps1` once to turn that off again.
+- **The wd2l rsyslog rule moves.** While the lab is off, the stop script moves `90-wd2l.conf` aside on
+  the hosts that send. The start script puts it back. Nothing else in wd2l's files is changed.
 
 See also [Stop, start and restart](running-the-role.md#stop-start-and-restart) for the single-host
 Ansible tags, and the [dashboards guide](data-health/dashboards.md) for how a gap looks.

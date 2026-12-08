@@ -58,9 +58,14 @@ Describe 'Invoke-LabStartMain' {
         }
         $uf = 'inactive'
         if ($script:activeUf -contains $HostAlias) { $uf = 'active' }
-        [pscustomobject]@{ Ok = $true; Result = 'ok'; Reason = ''; Values = @{ uf = $uf; fishbucket = 'removed' }; ExitCode = 0; Raw = '' }
+        [pscustomobject]@{ Ok = $true; Result = 'ok'; Reason = ''; Values = @{ uf = $uf; skipped_bytes = '10' }; ExitCode = 0; Raw = '' }
     }
-    Mock Start-LabPcForwarder { Add-Call 'pc forwarder start'; 0 }
+    Mock Get-LabPcService { [pscustomobject]@{ Status = $script:pcStatus; StartType = 'Manual' } }
+    Mock Invoke-LabPc {
+        Add-Call "pc $Action $Seconds"
+        if ($script:failPc) { return [pscustomobject]@{ Ok = $false; Result = 'failed'; Reason = 'pc boom'; Values = @{}; ExitCode = 1; Raw = '' } }
+        [pscustomobject]@{ Ok = $true; Result = 'ok'; Reason = ''; Values = @{ skipped_bytes = '20' }; ExitCode = 0; Raw = '' }
+    }
     Mock Set-LabPcForwarderStartMode { throw 'Start-Lab must leave the PC start type alone' }
     Mock Start-Sleep { Add-Call "sleep $Seconds" }
 
@@ -73,7 +78,9 @@ Describe 'Invoke-LabStartMain' {
         $script:rows = @()
         $script:failHost = $null
         $script:activeUf = @()
-        $script:ansibleCode = @{ start = 0; restart = 0; verify = 0 }
+        $script:pcStatus = 'Stopped'
+        $script:failPc = $false
+        $script:ansibleCode = @{ start = 0; verify = 0 }
         $script:snap = Get-FakeSnapshot
     }
     function Run([hashtable]$p = @{}) { @(Invoke-LabStartMain @p) | Select-Object -Last 1 }
@@ -85,13 +92,10 @@ Describe 'Invoke-LabStartMain' {
             'docker start wd2l-splunk', 'healthy wd2l-splunk', 'docker start cribl',
             'vm policy', 'Start-VM wd2l-recv', 'Start-VM wd2l-logsrv',
             'host pi5 probe-start',
-            'host wd2l-logsrv status', 'host wd2l-logsrv uf-tail-on',
-            'host wd2l-recv status', 'host wd2l-recv uf-tail-on',
-            'host pi5 status', 'host pi5 uf-tail-on',
-            'ansible start wd2l-logsrv,wd2l-recv,pi5', 'sleep 90',
-            'host wd2l-logsrv uf-tail-off', 'host wd2l-recv uf-tail-off', 'host pi5 uf-tail-off',
-            'ansible restart wd2l-logsrv,wd2l-recv,pi5',
-            'pc forwarder start',
+            'host wd2l-logsrv status', 'host wd2l-logsrv uf-skip 60',
+            'host wd2l-recv status', 'host wd2l-recv uf-skip 60',
+            'host pi5 status', 'host pi5 uf-skip 60', 'pc skip 60',
+            'ansible start wd2l-logsrv,wd2l-recv,pi5,homepc',
             'host wd2l-recv wd2l-start-receive', 'host pi5 wd2l-start-receive',
             'host wd2l-logsrv wd2l-start-send', 'host pi5 wd2l-start-send',
             'host wd2l-logsrv forward-on', 'host pi5 forward-on',
@@ -120,9 +124,10 @@ Describe 'Invoke-LabStartMain' {
         Run @{ SkipVerify = $true } | Out-Null
         Assert-MockCalled Invoke-LabAnsible -Exactly 0 -Scope It -ParameterFilter { $Tags -eq 'verify' }
     }
-    It 'passes -TailSeconds to the wait' {
-        Run @{ TailSeconds = 30 } | Out-Null
-        $script:calls -contains 'sleep 30' | Should Be $true
+    It 'passes -SkipSeconds to every skip' {
+        Run @{ SkipSeconds = 30 } | Out-Null
+        $script:calls -contains 'host pi5 uf-skip 30' | Should Be $true
+        $script:calls -contains 'pc skip 30' | Should Be $true
     }
     It 'with -WhatIf makes no changing call' {
         $code = Run @{ WhatIf = $true }
@@ -131,7 +136,7 @@ Describe 'Invoke-LabStartMain' {
         Assert-MockCalled Start-LabContainer -Exactly 0 -Scope It
         Assert-MockCalled Start-VM -Exactly 0 -Scope It
         Assert-MockCalled Invoke-LabAnsible -Exactly 0 -Scope It
-        Assert-MockCalled Start-LabPcForwarder -Exactly 0 -Scope It
+        Assert-MockCalled Invoke-LabPc -Exactly 0 -Scope It
         Assert-MockCalled Set-LabVmPolicy -Exactly 0 -Scope It
         @($script:rows | Where-Object { $_.Result -eq 'planned (-WhatIf)' }).Count | Should BeGreaterThan 15
     }
@@ -165,22 +170,19 @@ Describe 'Invoke-LabStartMain' {
         Run | Should Be 1
         (Get-RowResult 'Preflight' 'docker, VMs, pi5') | Should Match 'docker does not answer'
     }
-    It 'a forwarder that is already running is left alone: no tail mode, no restart' {
+    It 'a forwarder that is already running is left alone: no skip, no start' {
         $script:activeUf = @('pi5')
         $code = Run
         $code | Should Be 0
-        $script:calls -contains 'host pi5 uf-tail-on' | Should Be $false
-        $script:calls -contains 'host pi5 uf-tail-off' | Should Be $false
-        $script:calls -contains 'ansible start wd2l-logsrv,wd2l-recv' | Should Be $true
-        $script:calls -contains 'ansible restart wd2l-logsrv,wd2l-recv' | Should Be $true
-        (Get-RowResult 'Forwarder tail mode on' 'pi5') | Should Match '^skipped: the forwarder is already running'
-        (Get-RowResult 'Forwarder tail mode off' 'pi5') | Should Be 'skipped: was not in tail mode'
+        @($script:calls | Where-Object { $_ -like 'host pi5 uf-skip*' }).Count | Should Be 0
+        $script:calls -contains 'ansible start wd2l-logsrv,wd2l-recv,homepc' | Should Be $true
+        (Get-RowResult 'Forwarder skip old logs' 'pi5') | Should Match '^skipped: the forwarder is already running'
     }
-    It 'when every forwarder already runs, there is no Ansible start, wait or restart' {
+    It 'when every forwarder already runs, there is no Ansible start' {
         $script:activeUf = @('pi5', 'wd2l-logsrv', 'wd2l-recv')
+        $script:pcStatus = 'Running'
         Run | Should Be 0
-        Assert-MockCalled Invoke-LabAnsible -Exactly 0 -Scope It -ParameterFilter { $Tags -eq 'start' -or $Tags -eq 'restart' }
-        $script:calls -contains 'sleep 90' | Should Be $false
+        Assert-MockCalled Invoke-LabAnsible -Exactly 0 -Scope It -ParameterFilter { $Tags -eq 'start' }
     }
     It 'stops the run when Splunk does not become healthy' {
         Mock Wait-LabContainerHealthy { $false }
@@ -210,28 +212,28 @@ Describe 'Invoke-LabStartMain' {
         (Get-RowResult 'VM start' 'wd2l-logsrv') | Should Be 'not reached'
         $script:calls -contains 'host pi5 probe-start' | Should Be $false
     }
-    It 'a failed tail-on halts the run' {
-        $script:failHost = 'wd2l-recv uf-tail-on'
+    It 'a failed skip halts the run' {
+        $script:failHost = 'wd2l-recv uf-skip'
         Run | Should Be 1
-        (Get-RowResult 'Forwarder tail mode on' 'wd2l-recv') | Should Be 'failed: boom'
-        (Get-RowResult 'Forwarder tail mode on' 'pi5') | Should Be 'not reached'
+        (Get-RowResult 'Forwarder skip old logs' 'wd2l-recv') | Should Be 'failed: boom'
+        (Get-RowResult 'Forwarder skip old logs' 'pi5') | Should Be 'not reached'
     }
-    It 'with a PC start that works, prints the backlog warning row and still exits 0' {
-        $code = Run
-        $code | Should Be 0
-        (Get-RowResult 'PC forwarder backlog' 'homepc') | Should Match '^warning: WARNING: the PC will send its stored events since the last stop'
-        (Get-RowResult 'PC forwarder backlog' 'homepc') | Should Match 'issue #76'
-        Assert-MockCalled Start-LabPcForwarder -Exactly 1 -Scope It
+    It 'leaves a PC forwarder that already runs alone' {
+        $script:pcStatus = 'Running'
+        Run | Should Be 0
+        (Get-RowResult 'Forwarder skip old logs' 'homepc') | Should Match '^skipped: the forwarder is already running'
+        $script:calls -contains 'ansible start wd2l-logsrv,wd2l-recv,pi5' | Should Be $true
+        Assert-MockCalled Invoke-LabPc -Exactly 0 -Scope It
     }
     It 'a failed verify is its own failed row and exits 1, with the earlier rows ok' {
         $script:ansibleCode['verify'] = 2
         $code = Run
         $code | Should Be 1
-        (Get-RowResult 'Verify (Ansible)' 'all') | Should Be 'failed: ansible-playbook exited with 2'
+        (Get-RowResult 'Verify (Ansible)' 'all') | Should Be 'failed: ansible-playbook exited with 2 after 4 tries'
         (Get-RowResult 'rsyslog forward on' 'pi5') | Should Match '^ok'
     }
-    It 'a failed PC start halts the wd2l steps' {
-        Mock Start-LabPcForwarder { 4 }
+    It 'a failed PC skip halts the later steps' {
+        $script:failPc = $true
         Run | Should Be 1
         (Get-RowResult 'wd2l start receive' 'pi5') | Should Be 'not reached'
     }

@@ -4,37 +4,38 @@
   Starts the whole lab so that each forwarder begins at "now" and no old log is sent.
 .DESCRIPTION
   Order: Splunk (healthy), Cribl (ready), VM power policy, VMs (wd2l-recv first, each waits for ssh),
-  the device probe timer, Linux forwarders in tail mode, the PC forwarder, then wd2l (receive, send,
+  the device probe timer, each forwarder's skip, the forwarders' start, then wd2l (receive, send,
   rsyslog forward on), then the role's verify check.
-  Tail mode: on each Linux host the forwarder's file positions are cleared and a temporary app sets
-  followTail, so it starts at the end of every file. After TailSeconds the app is removed and the
-  forwarder restarts. The forwarders stay disabled at boot on purpose, so a reboot while the lab is
-  off never starts one. Only this script starts them.
-  The PC forwarder has no tail mode yet: its stored events since the last stop will be sent (issue #76).
+  The skip: each forwarder runs for SkipSeconds with its output pointed at a local sink that throws
+  the data away. It reads every source to the end and saves its positions, so nothing old reaches
+  Splunk. Then it stops, the temporary app is removed, and Ansible starts it normally.
+  The forwarders stay disabled at boot on purpose, so a reboot while the lab is off never starts
+  one. Only this script starts them.
+  The PC forwarder gets the same treatment for its Windows event logs (lab-pc.ps1).
   Each step is a row (Step, Target, Result, Seconds). After a failure the later steps are 'not reached'.
   -WhatIf lists every step and changes nothing. Exit code 1 if any step failed.
   A VM that is Saved or Paused is refused: it would resume with a stale clock.
   The testable core is Invoke-LabStartMain. The main body runs only when the file is executed.
 .PARAMETER SkipVerify
   Do not run the role's verify tag at the end.
-.PARAMETER TailSeconds
-  How long each forwarder runs in tail mode before it is restarted normally.
+.PARAMETER SkipSeconds
+  How long each forwarder reads into the sink before it is started normally.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [switch]$SkipVerify,
-    [ValidateRange(0, 3600)][int]$TailSeconds = 90
+    [ValidateRange(1, 3600)][int]$SkipSeconds = 60
 )
 
 . (Join-Path $PSScriptRoot 'LabCommon.ps1')
 
 function Invoke-LabStartMain {
     [CmdletBinding(SupportsShouldProcess)]
-    param([switch]$SkipVerify, [int]$TailSeconds = 90)
+    param([switch]$SkipVerify, [int]$SkipSeconds = 60)
 
     $run = Initialize-LabRun
     $s = @{ Run = $run; WhatIf = [bool]$WhatIfPreference }
-    $tailed = New-Object System.Collections.ArrayList
+    $skipped = New-Object System.Collections.ArrayList
 
     # 1. Preflight (read only). Refuses a Saved or Paused VM, a missing VM, and a controller that does not answer.
     Invoke-LabStep @s -Step 'Preflight' -Target 'docker, VMs, pi5' -ReadOnly -ActionArgs @($run) -Action {
@@ -110,57 +111,37 @@ function Invoke-LabStartMain {
         ConvertTo-LabHostOutcome (Invoke-LabHost -HostAlias $LabConfig.Controller -Action 'probe-start') @('probe_timer')
     }
 
-    # 5. Linux forwarders. Tail mode needs a stopped forwarder, so a host whose forwarder already runs is left alone.
+    # 5. Forwarders. The skip needs a stopped forwarder, so a host whose forwarder already runs is left alone.
     foreach ($h in $LabConfig.LinuxHosts) {
-        Invoke-LabStep @s -Step 'Forwarder tail mode on' -Target $h.Alias -Describe "lab-host.sh uf-tail-on on $($h.Alias)" -ActionArgs @($h.Alias, $tailed) -Action {
-            param($a, $list)
+        Invoke-LabStep @s -Step 'Forwarder skip old logs' -Target $h.Alias -Describe "lab-host.sh uf-skip $SkipSeconds on $($h.Alias)" -ActionArgs @($h.Alias, $skipped, $SkipSeconds) -Action {
+            param($a, $list, $seconds)
             $st = Invoke-LabHost -HostAlias $a -Action 'status'
             if (-not $st.Ok) { return Get-LabOutcome -Ok $false -Note $st.Reason }
             $uf = [string]$st.Values['uf']
             if ($uf -eq 'absent') { return Get-LabOutcome -Skipped -Note 'no forwarder on this host' }
-            if ($uf -eq 'active') { return Get-LabOutcome -Skipped -Note 'the forwarder is already running: left alone (not set to tail, not restarted)' }
-            $r = ConvertTo-LabHostOutcome (Invoke-LabHost -HostAlias $a -Action 'uf-tail-on') @('fishbucket', 'tail_app')
+            if ($uf -eq 'active') { return Get-LabOutcome -Skipped -Note 'the forwarder is already running: left alone' }
+            $r = ConvertTo-LabHostOutcome (Invoke-LabHost -HostAlias $a -Action 'uf-skip' -ActionArgs @([string]$seconds)) @('skipped_bytes')
             if ($r.Ok) { [void]$list.Add($a) }
             $r
         }
     }
-    Invoke-LabStep @s -Step 'Forwarders start (Ansible, with marker)' -Target 'hosts in tail mode' -Describe 'ansible-playbook site.yml --tags start, limited to the hosts in tail mode' -ActionArgs @(, $tailed) -Action {
+    # The PC forwarder gets the same treatment, through the controller (its folders are admin-only).
+    Invoke-LabStep @s -Step 'Forwarder skip old logs' -Target $LabConfig.PcInventoryName -Describe "lab-pc.ps1 skip $SkipSeconds on the PC, through the controller" -ActionArgs @($skipped, $SkipSeconds) -Action {
+        param($list, $seconds)
+        if ((Get-LabPcService).Status -eq 'Running') { return Get-LabOutcome -Skipped -Note 'the forwarder is already running: left alone' }
+        $r = ConvertTo-LabHostOutcome (Invoke-LabPc -Action 'skip' -Seconds $seconds) @('skipped_bytes')
+        if ($r.Ok) { [void]$list.Add($LabConfig.PcInventoryName) }
+        $r
+    }
+    Invoke-LabStep @s -Step 'Forwarders start (Ansible, with marker)' -Target 'hosts that skipped' -Describe 'ansible-playbook site.yml --tags start, limited to the hosts that skipped their old logs' -ActionArgs @(, $skipped) -Action {
         param($list)
-        if ($list.Count -eq 0) { return Get-LabOutcome -Skipped -Note 'no host is in tail mode' }
+        if ($list.Count -eq 0) { return Get-LabOutcome -Skipped -Note 'no forwarder was stopped' }
         $code = Invoke-LabAnsible -Tags 'start' -Limit (@($list) -join ',')
-        if ($code -eq 0) { Get-LabOutcome -Note (@($list) -join ',') } else { Get-LabOutcome -Ok $false -Note "ansible-playbook exited with $code" }
-    }
-    Invoke-LabStep @s -Step 'Tail wait' -Target "$TailSeconds s" -Describe "wait $TailSeconds s so each forwarder reads its files to the end" -ActionArgs @($TailSeconds, $tailed) -Action {
-        param($seconds, $list)
-        if ($list.Count -eq 0) { return Get-LabOutcome -Skipped -Note 'no host is in tail mode' }
-        Start-Sleep -Seconds $seconds
-        Get-LabOutcome
-    }
-    foreach ($h in $LabConfig.LinuxHosts) {
-        Invoke-LabStep @s -Step 'Forwarder tail mode off' -Target $h.Alias -Describe "lab-host.sh uf-tail-off on $($h.Alias)" -ActionArgs @($h.Alias, $tailed) -Action {
-            param($a, $list)
-            if (-not $list.Contains($a)) { return Get-LabOutcome -Skipped -Note 'was not in tail mode' }
-            ConvertTo-LabHostOutcome (Invoke-LabHost -HostAlias $a -Action 'uf-tail-off') @('tail_app')
-        }
-    }
-    Invoke-LabStep @s -Step 'Forwarders restart (Ansible, with marker)' -Target 'hosts in tail mode' -Describe 'ansible-playbook site.yml --tags restart, limited to the hosts that were in tail mode' -ActionArgs @(, $tailed) -Action {
-        param($list)
-        if ($list.Count -eq 0) { return Get-LabOutcome -Skipped -Note 'no host was in tail mode' }
-        $code = Invoke-LabAnsible -Tags 'restart' -Limit (@($list) -join ',')
         if ($code -eq 0) { Get-LabOutcome -Note (@($list) -join ',') } else { Get-LabOutcome -Ok $false -Note "ansible-playbook exited with $code" }
     }
     # The forwarders stay disabled at boot on purpose: there is no uf-boot step here.
 
-    # 6. The PC forwarder. No way to skip its stored events yet (issue #76), so say so in the table.
-    Invoke-LabStep @s -Step 'PC forwarder start' -Target $LabConfig.PcInventoryName -Describe 'ansible-playbook site.yml --tags start --limit homepc' -Action {
-        $code = Start-LabPcForwarder
-        if ($code -eq 0) { Get-LabOutcome } else { Get-LabOutcome -Ok $false -Note "ansible-playbook exited with $code" }
-    }
-    Invoke-LabStep @s -Step 'PC forwarder backlog' -Target $LabConfig.PcInventoryName -ReadOnly -Action {
-        Get-LabOutcome -Warn -Note 'WARNING: the PC will send its stored events since the last stop. The skip method is not decided yet (issue #76, "Needs an OK", item 2). Start type stays Manual.'
-    }
-
-    # 7. wd2l: receivers first, then senders, then rsyslog forwards to the sender.
+    # 6. wd2l: receivers first, then senders, then rsyslog forwards to the sender.
     foreach ($h in @($LabConfig.LinuxHosts | Where-Object { $_.Receives })) {
         Invoke-LabStep @s -Step 'wd2l start receive' -Target $h.Alias -Describe "lab-host.sh wd2l-start-receive on $($h.Alias)" -ActionArgs @($h.Alias) -Action {
             param($a)
@@ -180,11 +161,19 @@ function Invoke-LabStartMain {
         }
     }
 
-    # 8. The role's own check. A failure here is a row of its own and does not undo anything above.
+    # 7. The role's own check. A failure here is a row of its own and does not undo anything above.
     if (-not $SkipVerify) {
         Invoke-LabStep @s -Step 'Verify (Ansible)' -Target 'all' -Describe 'ansible-playbook site.yml --tags verify --limit all' -Action {
-            $code = Invoke-LabAnsible -Tags 'verify' -Limit 'all'
-            if ($code -eq 0) { Get-LabOutcome -Note 'exit 0' } else { Get-LabOutcome -Ok $false -Note "ansible-playbook exited with $code" }
+            # Right after a start, some data has not reached Splunk yet. Give it a few minutes.
+            $code = 1
+            for ($try = 1; $try -le 4 -and $code -ne 0; $try++) {
+                if ($try -gt 1) {
+                    Write-LabLine "verify did not pass yet: try $try of 4 in 60 s"
+                    Start-Sleep -Seconds 60
+                }
+                $code = Invoke-LabAnsible -Tags 'verify' -Limit 'all'
+            }
+            if ($code -eq 0) { Get-LabOutcome -Note "exit 0 on try $($try - 1)" } else { Get-LabOutcome -Ok $false -Note "ansible-playbook exited with $code after 4 tries" }
         }
     }
 
@@ -193,6 +182,6 @@ function Invoke-LabStartMain {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    $code = Invoke-LabStartMain -SkipVerify:$SkipVerify -TailSeconds $TailSeconds -WhatIf:$WhatIfPreference
+    $code = Invoke-LabStartMain -SkipVerify:$SkipVerify -SkipSeconds $SkipSeconds -WhatIf:$WhatIfPreference
     exit $code
 }

@@ -100,7 +100,7 @@ Describe 'Invoke-LabStopMain' {
     }
     It 'never runs a start, an unmask, or a boot-enable' {
         Run | Out-Null
-        @($script:calls | Where-Object { $_ -match 'start-|uf-boot|forward-on|tail-on|docker start|Start-VM' }).Count | Should Be 0
+        @($script:calls | Where-Object { $_ -match 'start-|uf-boot|forward-on|uf-skip|docker start|Start-VM' }).Count | Should Be 0
     }
     It 'with -WhatIf makes no changing call' {
         $code = Run @{ WhatIf = $true }

@@ -219,11 +219,26 @@ Describe 'Set-LabPcForwarderStartMode' {
     }
 }
 
-Describe 'Start-LabPcForwarder' {
-    It 'runs the start tag limited to homepc' {
-        Mock Invoke-LabAnsible { 0 }
-        Start-LabPcForwarder | Should Be 0
-        Assert-MockCalled Invoke-LabAnsible -Exactly 1 -Scope It -ParameterFilter { $Tags -eq 'start' -and $Limit -eq 'homepc' }
+Describe 'Invoke-LabPc' {
+    It 'reads the script output out of the ansible json' {
+        $text = "homepc | CHANGED => {`n    `"changed`": true,`n    `"rc`": 0,`n    `"stdout`": `"uf=Stopped\r\nresult=ok\r\n`"`n}"
+        ConvertFrom-LabAnsibleScriptOutput -Text $text | Should Match 'uf=Stopped'
+        ConvertFrom-LabAnsibleScriptOutput -Text 'homepc | UNREACHABLE!' | Should Be 'homepc | UNREACHABLE!'
+    }
+    It 'sends lab-pc.ps1 to the controller and parses the result' {
+        Mock Invoke-LabSsh { [pscustomobject]@{ ExitCode = 0; Output = 'homepc | CHANGED => {"rc": 0, "stdout": "skipped_bytes=42\r\nresult=ok\r\n"}' } }
+        $r = Invoke-LabPc -Action 'skip' -Seconds 30
+        $r.Ok | Should Be $true
+        $r.Values['skipped_bytes'] | Should Be '42'
+        Assert-MockCalled Invoke-LabSsh -Exactly 1 -Scope It -ParameterFilter {
+            $HostAlias -eq 'pi5' -and $StdinText -match 'ansible homepc -m ansible.builtin.script' -and $StdinText -match '000_hl_lab_sink' -and $StdinText -match ' skip 30"'
+        }
+    }
+    It 'reports a failed action' {
+        Mock Invoke-LabSsh { [pscustomobject]@{ ExitCode = 2; Output = 'homepc | FAILED! => {"rc": 1, "stdout": "result=failed reason=the forwarder is running: stop it first\r\n"}' } }
+        $r = Invoke-LabPc -Action 'skip' -Seconds 30
+        $r.Ok | Should Be $false
+        $r.Reason | Should Match 'stop it first'
     }
 }
 

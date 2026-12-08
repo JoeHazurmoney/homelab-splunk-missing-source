@@ -75,6 +75,13 @@ function Invoke-LabStopMain {
             -ActionArgs @($limit) -Action {
             param($l)
             $code = Invoke-LabAnsible -Tags 'stop' -Limit $l
+            if ($code -ne 0) {
+                # A forwarder with a full queue can take longer to stop than the service call waits.
+                # It still stops, so one more try settles it.
+                Write-Warning 'the forwarder stop failed once: trying again in 20 s'
+                Start-Sleep -Seconds 20
+                $code = Invoke-LabAnsible -Tags 'stop' -Limit $l
+            }
             if ($code -eq 0) { Get-LabOutcome } else { Get-LabOutcome -Ok $false -Note "ansible-playbook exited with $code" }
         }
     } else {
