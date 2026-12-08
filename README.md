@@ -113,6 +113,7 @@ ansible-playbook site.yml --tags uninstall --limit wd2l-recv
 | [docs/data-health/dashboards.md](docs/data-health/dashboards.md) | The analyst's guide to the four dashboards. |
 | [docs/data-health/macros.md](docs/data-health/macros.md) | What each macro does. |
 | [docs/runbook-missing-data.md](docs/runbook-missing-data.md) | What to do for each cause the Overview shows. |
+| [docs/lab-start-stop.md](docs/lab-start-stop.md) | Stop and start the whole lab, with no log backlog. |
 | [docs/testing.md](docs/testing.md) | How to run each test suite. |
 | [docs/glossary.md](docs/glossary.md) | The words the docs use, for a reader new to this lab. |
 | [docs/specs/](docs/specs/) | The approved design and its Cribl addendum. They record every decision. |

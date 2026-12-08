@@ -540,6 +540,8 @@ Each one posts an Ansible [marker](glossary.md#marker-ansible-marker):
 
 So the Overview says "Stopped with Ansible …", and the restart's own events aren't tamper findings.
 
+To stop or start the whole lab in the right order, see [Stop and start the lab](lab-start-stop.md).
+
 A failed start is the one catch. The `start` marker goes out before the start, so after a failed
 start it is the host's last marker. The cause then moves from "Stopped with Ansible … and not started
 again" to a general Splunk agent cause. A failed `install` after `uninstall` works the same way.
