@@ -1,0 +1,146 @@
+# wd2l_relay (hl_wd2l_relay_server, wd2l issue 297): rsyslog's input for the wd2l relay copy. One
+# file, 91-wd2l-remote.conf, that listens on TCP hl_wd2l_relay_port on the management address and
+# forwards each message text unchanged to the wd2l sender; a firewalld port in the management NIC's
+# zone. SELinux already labels the port syslogd_port_t, so nothing is relabelled (checked, not set).
+# wd2l's own 90-wd2l.conf is never touched. While the lab is stopped the file is moved aside as
+# <conf>.lab-off (scripts/lab/lab-host.sh): this tag then updates that copy and restarts nothing.
+# The file is recorded in the state file before it is written; wd2l_relay_remove undoes all of it.
+- name: Read the state file
+  ansible.builtin.import_tasks: linux_state_read.yml
+
+- name: Read the SELinux port labels
+  ansible.builtin.command:
+    argv: [semanage, port, -l]
+  register: hl_relay_ports
+  changed_when: false
+
+# A port in a range (e.g. 6000-6010) is not recognised: pick a listed port instead
+- name: Check the relay port is a syslog port for SELinux
+  ansible.builtin.assert:
+    that: >-
+      hl_relay_ports.stdout_lines | select('match', '^syslogd_port_t\s+tcp\s')
+      | select('search', '[\s,]' ~ (hl_wd2l_relay_port | int) ~ '(,|\s*$)') | list | length > 0
+    fail_msg: >-
+      TCP {{ hl_wd2l_relay_port }} is not syslogd_port_t, so rsyslog may not listen on it. Use a listed port
+      (semanage port -l | grep syslogd_port_t), or label it by hand first.
+    quiet: true
+
+- name: Look for the relay file
+  ansible.builtin.stat:
+    path: "{{ hl_wd2l_relay_conf }}"
+  register: hl_relay_on
+
+- name: Look for the relay file moved aside by Stop-Lab.ps1
+  ansible.builtin.stat:
+    path: "{{ hl_wd2l_relay_conf }}.lab-off"
+  register: hl_relay_off
+
+- name: Stop if both copies exist
+  ansible.builtin.assert:
+    that: not (hl_relay_on.stat.exists and hl_relay_off.stat.exists)
+    fail_msg: "Both {{ hl_wd2l_relay_conf }} and its .lab-off copy exist: keep one by hand, then run again."
+    quiet: true
+
+# The lab is off when only the .lab-off copy exists: write that one and restart nothing
+- name: Note where the file goes
+  ansible.builtin.set_fact:
+    hl_relay_live: "{{ not hl_relay_off.stat.exists }}"
+    hl_relay_dest: "{{ hl_wd2l_relay_conf ~ ('' if not hl_relay_off.stat.exists else '.lab-off') }}"
+
+- name: Look at whether the file would change
+  ansible.builtin.template:
+    src: wd2l_relay/91-wd2l-remote.conf.j2
+    dest: "{{ hl_relay_dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  check_mode: true
+  register: hl_relay_would
+
+- name: Look at whether the firewall would change
+  ansible.posix.firewalld:
+    zone: "{{ hl_wd2l_relay_zone }}"
+    port: "{{ hl_wd2l_relay_port }}/tcp"
+    permanent: true
+    immediate: true
+    state: enabled
+  check_mode: true
+  register: hl_relay_fw_would
+
+- name: Read rsyslog's listeners on the relay port
+  ansible.builtin.command:
+    argv: [ss, -ltnH, "sport = :{{ hl_wd2l_relay_port }}"]
+  register: hl_relay_ss
+  changed_when: false
+
+# Also when the file is right but rsyslog isn't listening (the name did not resolve at its start)
+- name: Note what this run has to do
+  ansible.builtin.set_fact:
+    hl_relay_restart: >-
+      {{ hl_relay_live | bool and (hl_relay_would is changed or hl_relay_ss.stdout | trim | length == 0) }}
+
+- name: Marker before the relay changes
+  ansible.builtin.include_tasks: marker_best_effort.yml
+  vars:
+    hl_marker_action: wd2l_relay
+  when: hl_relay_would is changed or hl_relay_fw_would is changed or hl_relay_restart | bool
+
+- name: Record what the relay adds
+  ansible.builtin.set_fact:
+    hl_state: "{{ hl_state | combine({'wd2l_relay': {'conf': hl_wd2l_relay_conf, 'zone': hl_wd2l_relay_zone,
+      'port': hl_wd2l_relay_port | int}}) }}"
+
+- name: Write the state file
+  ansible.builtin.import_tasks: linux_state_write.yml
+
+# The file stands alone, so rsyslogd can check it by itself before it goes in
+- name: Install the relay file
+  ansible.builtin.template:
+    src: wd2l_relay/91-wd2l-remote.conf.j2
+    dest: "{{ hl_relay_dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/rsyslogd -N1 -f %s
+
+- name: Open the relay port in the management NIC's zone
+  ansible.posix.firewalld:
+    zone: "{{ hl_wd2l_relay_zone }}"
+    port: "{{ hl_wd2l_relay_port }}/tcp"
+    permanent: true
+    immediate: true
+    state: enabled
+
+- name: Check the whole rsyslog config
+  ansible.builtin.command:
+    argv: [rsyslogd, -N1]
+  changed_when: false
+  when: hl_relay_restart | bool
+
+# rsyslog rereads its config only on a restart. Both forward queues are saved on shutdown.
+- name: Restart rsyslog
+  ansible.builtin.systemd_service:
+    name: rsyslog
+    state: restarted
+  when: hl_relay_restart | bool
+
+- name: Wait for the listener
+  ansible.builtin.command:
+    argv: [ss, -ltnH, "sport = :{{ hl_wd2l_relay_port }}"]
+  register: hl_relay_listen_now
+  until: hl_relay_listen_now.stdout | trim | length > 0
+  retries: 15
+  delay: 2
+  changed_when: false
+  when: hl_relay_live | bool
+
+# Bound to one address: never 0.0.0.0, [::] or the egress NIC
+- name: Check rsyslog listens on the management address only
+  ansible.builtin.assert:
+    that:
+      - hl_relay_listen_now.stdout_lines | map('split') | map(attribute=3) | select('match', '^(0[.]0[.]0[.]0|\[::\]|\*):') | list | length == 0
+      - hl_relay_listen_now.stdout_lines | map('split') | map(attribute=3)
+        | select('search', '^' ~ (ansible_facts['default_ipv4']['address'] | default('none') | regex_escape) ~ ':') | list | length > 0
+    fail_msg: "rsyslog's listener on {{ hl_wd2l_relay_port }} is not on the management address only: {{ hl_relay_listen_now.stdout_lines }}"
+    success_msg: "rsyslog listens on {{ hl_relay_listen_now.stdout_lines | map('split') | map(attribute=3) | join(', ') }}"
+  when: hl_relay_live | bool

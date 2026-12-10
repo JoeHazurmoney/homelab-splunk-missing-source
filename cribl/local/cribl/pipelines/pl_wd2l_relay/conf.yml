@@ -1,0 +1,29 @@
+# The wd2l relay copy (route r_wd2l_relay, wd2l issue 297). Each event becomes one RFC 5424 syslog
+# message (out_wd2l_relay) whose text is exactly the JSON line the wd2l sender reads: _time (epoch
+# seconds, the event's own time), host, source, sourcetype, index and _raw. rsyslog on the log server
+# forwards that text unchanged, so nothing is parsed out of a syslog header and nothing is lost.
+# The index is the role's hl_wd2l_relay_index (enclave1), never the copy's own linux/windows index.
+# The test block runs first, so a cribl_block test hides the host on this path too.
+# Managed by the homelab_splunk role (`cribl` tag).
+output: default
+streamtags: []
+groups: {}
+asyncFuncTimeout: 1000
+description: wd2l relay copy - test block, then the wd2l sender's JSON line as the syslog message
+functions:
+  - id: chain
+    filter: "true"
+    disabled: false
+    description: The same test block as the direct path (pl_test_block)
+    conf:
+      processor: pl_test_block
+  - id: eval
+    filter: "true"
+    disabled: false
+    description: The JSON line for the wd2l sender becomes the syslog message; the header carries the host
+    conf:
+      add:
+        - name: message
+          value: >-
+            JSON.stringify({_time: _time, host: host, source: source, sourcetype: sourcetype,
+            index: '{{ hl_wd2l_relay_index }}', _raw: _raw})

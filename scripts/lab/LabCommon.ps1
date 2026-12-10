@@ -31,7 +31,12 @@ $LabConfig = [pscustomobject]@{
     CriblStopTimeoutSec = 60
     CriblReadyTimeoutSec = 120
     # Cribl's output sets pqPath: $CRIBL_HOME/state/queues. With CRIBL_VOLUME_DIR set, that is inside the volume.
+    # Each output's queue is <path>/<worker>/<output id>.
     CriblQueuePath = '/opt/cribl/config-volume/state/queues'
+    # The stop waits only for this one to drain. out_wd2l_relay can't drain then: its rsyslog input on
+    # the log server was turned off first. Its leftover copy is deleted with the rest.
+    CriblDrainOutput = 'out_splunk'
+    CriblOutputs = @('out_splunk', 'out_wd2l_relay')
     CriblS2sPort = 9997
     # The forwarder on the PC (a Windows service) and its inventory name.
     PcService = 'SplunkForwarder'
@@ -434,10 +439,13 @@ function Test-LabTcpPort {
 }
 
 function Get-LabCriblQueueCount {
-    # Files left in Cribl's persistent queue, or -1 when the container cannot be asked.
+    # Files left in Cribl's persistent queues, or -1 when the container cannot be asked.
+    # -Output counts one output's queue only (in every worker's folder).
     [OutputType([int])]
-    param()
-    $sh = "find $($LabConfig.CriblQueuePath) -type f 2>/dev/null | wc -l"
+    param([ValidatePattern('^[A-Za-z0-9_]*$')][string]$Output = '')
+    $path = $LabConfig.CriblQueuePath
+    if ($Output) { $path = "$path/*/$Output" }
+    $sh = "find $path -type f 2>/dev/null | wc -l"
     $r = Invoke-LabDocker -Arguments @('exec', $LabConfig.CriblContainer, 'sh', '-c', $sh)
     $n = 0
     if ($r.ExitCode -ne 0 -or -not [int]::TryParse(([string]$r.Output).Trim(), [ref]$n)) { return -1 }

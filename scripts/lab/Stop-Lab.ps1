@@ -3,7 +3,7 @@
 .SYNOPSIS
   Stops the whole lab so that nothing runs and nothing waits to be sent.
 .DESCRIPTION
-  Order: rsyslog forward off, wd2l sender/receiver/capture stop, forwarders stop (with an Ansible marker),
+  Order: rsyslog forward off (wd2l's file and the wd2l relay's input), wd2l sender/receiver/capture stop, forwarders stop (with an Ansible marker),
   device probe stop, Cribl drain and stop, Splunk stop, then the two VMs (graceful, never saved).
   Whatever is still queued after each wait is deleted and counted in the table. Logs written while
   the lab is off are never sent: that is the "skip the backlog" decision in issue #76.
@@ -55,7 +55,8 @@ function Invoke-LabStopMain {
         Invoke-LabStep @s -Step 'rsyslog forward off' -Target $h.Alias -SkipReason (Get-LabHostSkipReason -Run $run -Alias $h.Alias) `
             -Describe "lab-host.sh forward-off on $($h.Alias)" -ActionArgs @($h.Alias) -Action {
             param($a)
-            ConvertTo-LabHostOutcome (Invoke-LabHost -HostAlias $a -Action 'forward-off') @('rsyslog_forward', 'rsyslog_queue_discarded_bytes')
+            ConvertTo-LabHostOutcome (Invoke-LabHost -HostAlias $a -Action 'forward-off') @(
+                'rsyslog_forward', 'rsyslog_queue_discarded_bytes', 'rsyslog_remote', 'rsyslog_remote_queue_discarded_bytes')
         }
     }
 
@@ -117,18 +118,20 @@ function Invoke-LabStopMain {
         ConvertTo-LabHostOutcome (Invoke-LabHost -HostAlias $LabConfig.Controller -Action 'probe-stop') @('probe_timer')
     }
 
-    # 6. Cribl: let its queue drain into Splunk, stop it, then delete what is left.
+    # 6. Cribl: let its Splunk queue drain, stop it, then delete what is left in every queue. The wd2l
+    #    relay's queue can't drain (step 2 turned its rsyslog input off), so it is not waited for.
     $drainSkip = ''
     if ($criblState -ne 'running') { $drainSkip = 'Cribl is not running' }
-    Invoke-LabStep @s -Step 'Cribl queue drain' -Target $LabConfig.CriblContainer -SkipReason $drainSkip -Describe "wait up to $DrainSeconds s for the Cribl queue to empty" `
-        -ActionArgs @($DrainSeconds, $splunkUp) -Action {
-        param($drain, $splunkRunning)
+    $drainOut = $LabConfig.CriblDrainOutput
+    Invoke-LabStep @s -Step 'Cribl queue drain' -Target $LabConfig.CriblContainer -SkipReason $drainSkip -Describe "wait up to $DrainSeconds s for the Cribl queue ($drainOut) to empty" `
+        -ActionArgs @($DrainSeconds, $splunkUp, $drainOut) -Action {
+        param($drain, $splunkRunning, $out)
         if (-not $splunkRunning) {
             return Get-LabOutcome -Warn -Note 'Splunk is not running, so the queue cannot drain; what is left is deleted'
         }
-        $test = { (Get-LabCriblQueueCount) -eq 0 }
+        $test = { (Get-LabCriblQueueCount -Output $out) -eq 0 }
         if (Wait-Until -Test $test -TimeoutSec $drain -IntervalSec 5 -What 'the Cribl queue to empty') { return Get-LabOutcome -Note 'queue empty' }
-        Get-LabOutcome -Warn -Note "$(Get-LabCriblQueueCount) queue files left after $drain s; they are deleted below"
+        Get-LabOutcome -Warn -Note "$(Get-LabCriblQueueCount -Output $out) queue files left after $drain s; they are deleted below"
     }
     $stopSkip = ''
     if ($criblState -ne 'running') { $stopSkip = "Cribl is $criblState" }

@@ -242,6 +242,46 @@ argument_specs:
         type: bool
         default: true
         description: Pause the Cribl container while the server tag restarts splunkd, until splunktcp accepts connections.
+      hl_wd2l_relay_server:
+        type: str
+        default: wd2l-logsrv
+        description: wd2l relay - the inventory host that runs rsyslog and the wd2l sender (wd2l_relay tag).
+      hl_wd2l_relay_hosts:
+        type: list
+        elements: str
+        default: [wd2l-recv, homepc]
+        description: wd2l relay - event hosts (any case) whose listed sources Cribl copies to wd2l. Empty sends nothing.
+      hl_wd2l_relay_sources:
+        type: list
+        elements: str
+        default: [/var/log/messages, "XmlWinEventLog:Application", "XmlWinEventLog:System"]
+        description: wd2l relay - exact event sources Cribl copies to wd2l. Empty sends nothing.
+      hl_wd2l_relay_index:
+        type: str
+        default: enclave1
+        description: wd2l relay - the index the copy carries; one wd2l's HEC token may write, never linux or windows.
+      hl_wd2l_relay_port:
+        type: int
+        default: 601
+        description: wd2l relay - rsyslog's TCP port; must already be syslogd_port_t for SELinux.
+      hl_wd2l_relay_listen:
+        type: str
+        description: wd2l relay - the name or address rsyslog binds to (default the server's ansible_host).
+      hl_wd2l_relay_target:
+        type: str
+        description: wd2l relay - where Cribl connects (default hl_wd2l_relay_listen).
+      hl_wd2l_relay_zone:
+        type: str
+        default: public
+        description: wd2l relay - the firewalld zone of the management NIC.
+      hl_wd2l_relay_max_message:
+        type: int
+        default: 1048576
+        description: wd2l relay - rsyslog's message and frame limit in bytes.
+      hl_wd2l_relay_conf:
+        type: str
+        default: /etc/rsyslog.d/91-wd2l-remote.conf
+        description: wd2l relay - the rsyslog file the wd2l_relay tag owns.
       hl_block_key:
         type: str
         default: ""

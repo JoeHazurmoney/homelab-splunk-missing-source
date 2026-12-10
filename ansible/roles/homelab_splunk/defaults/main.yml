@@ -133,6 +133,7 @@ hl_cribl_config_files:
   - pipelines/route.yml
   - pipelines/pl_test_block/conf.yml
   - pipelines/pl_syslog_pre/conf.yml
+  - pipelines/pl_wd2l_relay/conf.yml
 hl_cribl_health_timeout: 180          # seconds to wait for Cribl's /health and its data in Splunk
 # After a config change (or the first install), send one UDP syslog line to each device port and
 # wait for it in Splunk with the device's host/index/sourcetype. It briefly makes the device look
@@ -151,6 +152,35 @@ hl_block_minutes: 60
 hl_block_reason: ""
 hl_block_clear: false
 hl_block_max_minutes: 1440            # a block longer than a day is refused
+
+# --- The wd2l relay (wd2l issue 297): a copy of some hosts' events crosses wd2l with its own host ---
+# Cribl's route r_wd2l_relay sends a copy (not final) of each matching UF event to out_wd2l_relay:
+# RFC 5424 syslog over TCP to rsyslog on hl_wd2l_relay_server, whose message text is the JSON line
+# the wd2l sender reads. rsyslog's 91-wd2l-remote.conf (wd2l_relay tag) forwards that text unchanged
+# to the sender. The direct path to Splunk is not touched. Empty lists send nothing.
+hl_wd2l_relay_server: wd2l-logsrv     # inventory host that runs rsyslog and the wd2l sender
+# Hosts (the event's host, any case) and exact sources whose events take the extra path
+hl_wd2l_relay_hosts: [wd2l-recv, homepc]
+hl_wd2l_relay_sources:
+  - /var/log/messages
+  - "XmlWinEventLog:Application"
+  - "XmlWinEventLog:System"
+# The index the copy carries. wd2l's HEC token writes only enclave1 and wd2l; never linux/windows,
+# where a second copy would hide a broken direct path from data health.
+hl_wd2l_relay_index: enclave1
+# TCP 601 (syslog-conn) is already syslogd_port_t in the SELinux policy, so nothing is relabelled.
+hl_wd2l_relay_port: 601
+# rsyslog binds to this name's address, never the egress NIC. A name, because the Default Switch
+# gives the VM a new address at each boot; Cribl's container resolves the same name.
+hl_wd2l_relay_listen: "{{ hostvars[hl_wd2l_relay_server]['ansible_host'] | default(hl_wd2l_relay_server) }}"
+# Where Cribl connects
+hl_wd2l_relay_target: "{{ hl_wd2l_relay_listen }}"
+# The firewalld zone of the management NIC
+hl_wd2l_relay_zone: public
+# rsyslog's message and frame limit, in bytes (1 MiB). Above wd2l's --max-event (256 KiB), so the
+# sender, not rsyslog, is the one that truncates a long event, and it flags it (wd2l_truncated).
+hl_wd2l_relay_max_message: 1048576
+hl_wd2l_relay_conf: /etc/rsyslog.d/91-wd2l-remote.conf
 
 # --- Ansible maintenance markers (spec 5.3 Markers): HEC token hl_markers, posted from the controller ---
 hl_marker_hec_url: https://192.168.1.27:8088/services/collector/event
