@@ -68,6 +68,22 @@
     hl_cribl_dev_names: "{{ syslog_devices | map(attribute='name') | list }}"
     hl_cribl_dev_ports: "{{ syslog_devices | map(attribute='port') | map('int') | list }}"
 
+# The relay's hosts and sources go into a JavaScript filter as single-quoted strings, and the index
+# into a JavaScript string in pl_wd2l_relay: no quotes or backslashes (vars/main.yml).
+- name: Check the wd2l relay settings
+  ansible.builtin.assert:
+    that:
+      - (hl_wd2l_relay_hosts + hl_wd2l_relay_sources) | select('search', '["\x27\\\\]') | list | length == 0
+      - hl_wd2l_relay_hosts | select('match', '^[A-Za-z0-9][A-Za-z0-9._-]*$') | list | length == hl_wd2l_relay_hosts | length
+      - hl_wd2l_relay_index is match('^[a-z0-9][a-z0-9_-]*$')
+      - hl_wd2l_relay_target is match('^[A-Za-z0-9][A-Za-z0-9._-]*$')
+      - hl_wd2l_relay_port | int > 0 and hl_wd2l_relay_port | int <= 65535
+    fail_msg: >-
+      hl_wd2l_relay_hosts must be plain host names, hl_wd2l_relay_sources must hold no quotes or
+      backslashes, hl_wd2l_relay_index must match ^[a-z0-9][a-z0-9_-]*$, hl_wd2l_relay_target must be
+      a host name or IPv4 address, and hl_wd2l_relay_port 1-65535
+    quiet: true
+
 - name: Marker before the Cribl changes
   ansible.builtin.include_tasks: marker.yml
   vars:
@@ -145,8 +161,10 @@
       delegate_to: localhost
       changed_when: false
 
-    # Each repo file is a Jinja template (only the token is templated) merged with what the role
-    # builds itself: one syslog source per syslog_devices entry. Written as YAML for Cribl.
+    # Each repo file is a Jinja template (the token and the wd2l relay's filter and index are
+    # templated) merged with what the role builds itself: one syslog source per syslog_devices
+    # entry, and out_wd2l_relay's host and port (a number, which a template string can't give).
+    # Written as YAML for Cribl.
     - name: Render the config files
       ansible.builtin.copy:
         content: "{{ (lookup('ansible.builtin.template', hl_cribl_src ~ '/local/cribl/' ~ item) | from_yaml
@@ -161,6 +179,11 @@
         hl_cribl_extra:
           inputs.yml:
             inputs: "{{ hl_cribl_device_inputs | combine(hl_cribl_s2s_token_inputs) }}"
+          outputs.yml:
+            outputs:
+              out_wd2l_relay:
+                host: "{{ hl_wd2l_relay_target }}"
+                port: "{{ hl_wd2l_relay_port | int }}"
 
     - name: Create the staging directory on HOMEPC
       ansible.windows.win_tempfile:
@@ -262,6 +285,7 @@
           # An unknown type is ignored silently and Cribl keeps its disabled default (task 3b: cribl_metrics)
           '/system/inputs/CriblLogs' = 'cribl'; '/system/inputs/CriblMetrics' = 'criblmetrics'
           '/system/outputs/out_splunk' = 'splunk'; '/pipelines/pl_test_block' = $null; '/pipelines/pl_syslog_pre' = $null
+          '/system/outputs/out_wd2l_relay' = 'syslog'; '/pipelines/pl_wd2l_relay' = $null
         }
         foreach ($d in @({{ hl_cribl_device_inputs.keys() | map('to_json') | join(', ') }})) { $want["/system/inputs/$d"] = 'syslog' }
         $out = [ordered]@{}
@@ -288,6 +312,12 @@
           $out['breaker_rules'] = (@(($b.Content | ConvertFrom-Json).items[0].rules | ForEach-Object { $_.name }) -join '|')
         }
         $out['breaker_attached'] = @($s2s.items[0].breakerRulesets) -contains 'hl_uf_breakers'
+        # A misspelt value falls back to the Cribl default silently (RFC 3164, newline framing), and
+        # rsyslog would then forward an RFC 3164 tag in front of the JSON: compare what loaded
+        $rl = (Invoke-HlCribl -Path '/system/outputs/out_wd2l_relay').Content | ConvertFrom-Json
+        $o = $rl.items[0]
+        $f = @($o.protocol, $o.messageFormat, $o.timestampFormat, [bool]$o.octetCountFraming, ($o.host + ':' + $o.port), $o.pqOnBackpressure)
+        $out['wd2l_relay'] = $f -join '|'
         $out | ConvertTo-Json -Compress
       environment:
         HL_CRIBL_PW: "{{ vault_hl_cribl_admin_password }}"
@@ -295,12 +325,14 @@
         hl_cribl_breaker_rule_names: >-
           {{ (lookup('ansible.builtin.file', hl_cribl_src ~ '/local/cribl/breakers.yml') | from_yaml).hl_uf_breakers.rules
              | map(attribute='name') | join('|') }}
+        hl_cribl_wd2l_relay_want: "tcp|rfc5424|iso8601|True|{{ hl_wd2l_relay_target }}:{{ hl_wd2l_relay_port | int }}|drop"
       register: hl_cribl_loaded
       changed_when: false
       failed_when: >-
         hl_cribl_loaded.rc != 0
         or (hl_cribl_loaded.stdout | from_json | dict2items | selectattr('value', 'equalto', false) | list | length > 0)
-        or (hl_cribl_loaded.stdout | from_json).routes != 'r_cribl_self,r_syslog_devices,r_uf,r_default'
+        or (hl_cribl_loaded.stdout | from_json).routes != 'r_cribl_self,r_syslog_devices,r_wd2l_relay,r_uf,r_default'
+        or (hl_cribl_loaded.stdout | from_json).wd2l_relay != hl_cribl_wd2l_relay_want
         or (hl_cribl_loaded.stdout | from_json).s2s_tokens != (2 if vault_hl_s2s_token_previous | default('') | length > 0 else 1)
         or (hl_cribl_loaded.stdout | from_json).breaker_rules != hl_cribl_breaker_rule_names
 

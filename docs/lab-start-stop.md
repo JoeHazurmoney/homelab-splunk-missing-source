@@ -46,8 +46,9 @@ raise a tamper alert.
 | Place | How the stop script empties it | What the start does |
 |---|---|---|
 | rsyslog forward queue on each Linux host | Turns off the forward rule, so nothing new is queued. | Turns the rule back on last. |
+| rsyslog relay queue on `wd2l-logsrv` | Turns off the relay input with the forward rule, then deletes what is left in its queue. | Turns the input back on with the forward rule. |
 | wd2l sender and receiver spool | Stops the sender first, lets the receiver drain, then stops it. | Starts the receiver first, then the sender. |
-| Cribl persistent queue | Waits for the drain, stops Cribl, then clears the queue folder. | Starts Cribl before any data flows. |
+| Cribl persistent queues | Waits for `out_splunk` to drain, stops Cribl, then clears every output's queue. | Starts Cribl before any data flows. |
 | Forwarder files on Linux (read position) | Nothing is dropped at stop. | Reads the old lines into a local sink that throws them away. |
 | Windows event logs on the PC | Nothing is dropped at stop. | Reads the old events into a local sink that throws them away. |
 
@@ -56,13 +57,13 @@ raise a tamper alert.
 | # | Step | Why |
 |---|---|---|
 | 1 | Preflight, read only | Fail early if a host does not answer. |
-| 2 | rsyslog forward off | Stop new logs from entering the pipe. |
+| 2 | rsyslog forward and relay input off | Stop new logs from entering the pipe. |
 | 3 | wd2l stop, on each host | Let what is in flight drain. |
 | 4 | Forwarders stop | The Ansible stop posts a marker first. It is tried twice, because a busy PC forwarder can be slow to stop. If Splunk is down, the script stops the Linux forwarders directly. |
 | 5 | Forwarders off at boot | A rebooted host must not send old logs on its own. |
 | 6 | PC forwarder start type set to manual | The same reason, for the PC. |
 | 7 | Probe stop on pi5 | The probe makes test events. |
-| 8 | Cribl drain, stop, queue clear | Cribl must hold nothing when it comes back. |
+| 8 | Cribl drain, stop, queue clear | Cribl must hold nothing when it comes back. The drain waits only for `out_splunk`. The relay's input is already off, so its queue can't drain and is cleared. |
 | 9 | Splunk stop | Splunk stops last of the software, so it receives every marker. |
 | 10 | VM power policy, then graceful VM stop | A clean shutdown, not a saved state. |
 
@@ -75,7 +76,7 @@ raise a tamper alert.
 | 3 | VM power policy, then VM start, receiver first | The receiver must listen before the sender sends. |
 | 4 | Probe start on pi5 | The probe is back before the forwarders. |
 | 5 | Forwarder skip on each host, then Ansible start | Skips the old logs, on the Linux hosts and the PC. A forwarder that already runs is left alone. |
-| 6 | wd2l receive, then send, then rsyslog forward on | Same reason as step 3. The forward rule goes last. |
+| 6 | wd2l receive, then send, then rsyslog forward and relay input on | Same reason as step 3. The forward rule and the relay input go last. |
 | 7 | Ansible verify | Proves the lab is healthy. It is tried up to four times, a minute apart, because the first data takes a while to arrive. `-SkipVerify` skips it. |
 
 The start script does not turn the forwarders back on at boot. That is deliberate. Only
@@ -113,7 +114,8 @@ first line, and months of old logs reach Splunk.
    service is admin-only on the PC.
 
 Run `Get-LabStatus.ps1` at any time. Its last two lines are the answer. `LAB:` says running, stopped
-or mixed. `QUEUED:` says none, or lists what still waits.
+or mixed. `QUEUED:` says none, or lists what still waits. It lists each rsyslog queue and each Cribl
+output's queue on its own line.
 
 ## Things to know
 
@@ -129,6 +131,11 @@ or mixed. `QUEUED:` says none, or lists what still waits.
   on Linux and on the PC. After an install run, run `Stop-Lab.ps1` once to turn that off again.
 - **The wd2l rsyslog rule moves.** While the lab is off, the stop script moves `90-wd2l.conf` aside on
   the hosts that send. The start script puts it back. Nothing else in wd2l's files is changed.
+- **The relay input moves with it.** On `wd2l-logsrv`, the role's `91-wd2l-remote.conf` moves aside
+  and back in the same step, with one rsyslog restart. If the new config fails rsyslog's check, both
+  files go back where they were. Relay copies still in flight at a stop are dropped. Their originals
+  already reached Splunk on the normal path. See
+  [the wd2l relay copy](running-the-role.md#the-wd2l-relay-copy).
 
 See also [Stop, start and restart](running-the-role.md#stop-start-and-restart) for the single-host
 Ansible tags, and the [dashboards guide](data-health/dashboards.md) for how a gap looks.

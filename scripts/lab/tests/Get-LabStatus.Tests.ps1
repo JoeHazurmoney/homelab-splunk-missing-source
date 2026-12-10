@@ -68,15 +68,24 @@ Describe 'Invoke-LabStatusMain' {
         $q | Should Match 'pi5 rsyslog queue 4096 bytes'
         $q | Should Match 'wd2l-recv wd2l spool 3 files \(900 bytes\)'
     }
-    It 'counts the Cribl queue only while Cribl runs' {
-        Mock Get-LabCriblQueueCount { 7 }
+    It 'counts each Cribl output queue only while Cribl runs' {
+        Mock Get-LabCriblQueueCount { if ($Output -eq 'out_splunk') { 7 } else { 2 } }
         Invoke-LabStatusMain | Out-Null
-        @($script:lines | Where-Object { $_ -like 'QUEUED:*' })[0] | Should Match 'cribl queue 7 files'
+        $q = @($script:lines | Where-Object { $_ -like 'QUEUED:*' })[0]
+        $q | Should Match 'cribl queue out_splunk 7 files'
+        $q | Should Match 'cribl queue out_wd2l_relay 2 files'
         $script:snap = Get-StatusSnapshotFake -Up $false
         $script:lines.Clear()
         Invoke-LabStatusMain | Out-Null
         $script:lines -contains 'QUEUED: none' | Should Be $true
-        Assert-MockCalled Get-LabCriblQueueCount -Exactly 1 -Scope It
+        Assert-MockCalled Get-LabCriblQueueCount -Exactly 2 -Scope It
+        Assert-MockCalled Get-LabCriblQueueCount -Exactly 1 -Scope It -ParameterFilter { $Output -eq 'out_wd2l_relay' }
+    }
+    It 'lists the wd2l relay input and its rsyslog queue' {
+        $script:snap = Get-StatusSnapshotFake -Up $false -Extra @{ rsyslog_remote = 'off'; rsyslog_remote_queue_bytes = '2048' }
+        Invoke-LabStatusMain | Out-Null
+        @($script:lines | Where-Object { $_ -like 'QUEUED:*' })[0] | Should Match 'pi5 rsyslog wd2l relay queue 2048 bytes'
+        ($script:lines -join "`n") | Should Match 'wd2l relay input'
     }
     It 'shows an unreachable host as down and does not read its queue' {
         $script:snap = Get-StatusSnapshotFake -Up $false

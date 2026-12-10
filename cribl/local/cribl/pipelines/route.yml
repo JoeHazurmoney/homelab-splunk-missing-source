@@ -27,6 +27,18 @@ routes:
     disabled: false
     enableOutputExpression: false
     clones: []
+  # Not final: a clone takes this route and the original goes on to r_uf, so the direct path to
+  # Splunk is unchanged. The filter comes from the role (hl_wd2l_relay_hosts, hl_wd2l_relay_sources).
+  - id: r_wd2l_relay
+    name: wd2l_relay
+    description: A copy of some hosts' UF events -> rsyslog on the log server -> wd2l (pl_wd2l_relay)
+    filter: "{{ hl_cribl_wd2l_relay_filter }}"
+    pipeline: pl_wd2l_relay
+    output: out_wd2l_relay
+    final: false
+    disabled: false
+    enableOutputExpression: false
+    clones: []
   - id: r_uf
     name: uf
     description: Every UF, index/host/sourcetype/source unchanged -> pl_test_block

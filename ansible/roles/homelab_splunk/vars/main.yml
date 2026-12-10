@@ -138,6 +138,14 @@ hl_cribl_s2s_token_inputs: "{{ {} if vault_hl_s2s_token_previous | default('') |
 # A valid S2S token: a UUID, what bootstrap-pi.sh generates (uuid4)
 hl_s2s_token_re: '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
 
+# r_wd2l_relay's filter (cribl/local/cribl/pipelines/route.yml): UF events whose host (any case) and
+# exact source are listed. A JavaScript expression inside a YAML double-quoted string, so the values
+# use single quotes; the cribl tag refuses a quote or backslash in them. Empty lists match nothing.
+hl_cribl_wd2l_relay_filter: >-
+  {{ 'false' if (hl_wd2l_relay_hosts | length == 0 or hl_wd2l_relay_sources | length == 0) else
+     "__inputId.startsWith('splunk:in_splunk_tcp') && ['" ~ (hl_wd2l_relay_hosts | map('lower') | join("','"))
+     ~ "'].includes(String(host || '').toLowerCase()) && ['" ~ (hl_wd2l_relay_sources | join("','")) ~ "'].includes(source)" }}
+
 # One Cribl syslog source per syslog_devices entry, merged into cribl/local/cribl/inputs.yml
 hl_cribl_device_inputs: "{{ lookup('ansible.builtin.template', 'cribl/device_inputs.yml.j2') | from_yaml }}"
 

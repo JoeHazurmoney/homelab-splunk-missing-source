@@ -6,7 +6,7 @@
   One table of containers, VMs, the PC forwarder service and each reachable Linux host. The last two
   lines are the roll-up:
     LAB: running | stopped | mixed
-    QUEUED: none | what is waiting (rsyslog queue, wd2l spool, Cribl queue)
+    QUEUED: none | what is waiting (rsyslog queues, wd2l spool, each Cribl output's queue)
   The testable core is Invoke-LabStatusMain. The main body runs only when the file is executed.
 #>
 [CmdletBinding()]
@@ -55,23 +55,30 @@ function Get-LabStatusRow {
         if ($v['rsyslog_forward'] -and $v['rsyslog_forward'] -ne 'absent') {
             $rows += [pscustomobject]@{ Kind = 'rsyslog'; Name = "$($h.Alias) forward"; State = $v['rsyslog_forward']; Detail = "queue $($v['rsyslog_queue_bytes']) bytes"; Up = $null }
         }
+        if ($v['rsyslog_remote'] -and $v['rsyslog_remote'] -ne 'absent') {
+            $rows += [pscustomobject]@{ Kind = 'rsyslog'; Name = "$($h.Alias) wd2l relay input"; State = $v['rsyslog_remote']; Detail = "queue $($v['rsyslog_remote_queue_bytes']) bytes"; Up = $null }
+        }
     }
     $rows
 }
 
 function Get-LabQueued {
     # What is waiting to be sent. An empty array means nothing is.
+    # -CriblQueueCounts: files per Cribl output (output id -> count).
     [OutputType([string[]])]
-    param([Parameter(Mandatory)]$Snapshot, [int]$CriblQueueCount = 0)
+    param([Parameter(Mandatory)]$Snapshot, [hashtable]$CriblQueueCounts = @{})
     $q = @()
     foreach ($h in $LabConfig.LinuxHosts) {
         $e = $Snapshot.Hosts[$h.Alias]
         if (-not $e.Reachable -or -not $e.Status -or -not $e.Status.Ok) { continue }
         $v = $e.Status.Values
         if ([int64]$v['rsyslog_queue_bytes'] -gt 0) { $q += "$($h.Alias) rsyslog queue $($v['rsyslog_queue_bytes']) bytes" }
+        if ([int64]$v['rsyslog_remote_queue_bytes'] -gt 0) { $q += "$($h.Alias) rsyslog wd2l relay queue $($v['rsyslog_remote_queue_bytes']) bytes" }
         if ([int64]$v['spool_files'] -gt 0) { $q += "$($h.Alias) wd2l spool $($v['spool_files']) files ($($v['spool_bytes']) bytes)" }
     }
-    if ($CriblQueueCount -gt 0) { $q += "$($LabConfig.CriblContainer) queue $CriblQueueCount files" }
+    foreach ($o in $LabConfig.CriblOutputs) {
+        if ([int]$CriblQueueCounts[$o] -gt 0) { $q += "$($LabConfig.CriblContainer) queue $o $($CriblQueueCounts[$o]) files" }
+    }
     [string[]]$q
 }
 
@@ -80,9 +87,11 @@ function Invoke-LabStatusMain {
     param()
     $snap = Get-LabSnapshot -WithHostStatus
     $rows = @(Get-LabStatusRow -Snapshot $snap)
-    $criblQueue = 0
-    # Cribl's queue can only be counted while it runs. A stopped Cribl is covered by the stop script's clear step.
-    if ($snap.Containers[$LabConfig.CriblContainer].State -eq 'running') { $criblQueue = [Math]::Max(0, (Get-LabCriblQueueCount)) }
+    $criblQueue = @{}
+    # Cribl's queues can only be counted while it runs. A stopped Cribl is covered by the stop script's clear step.
+    if ($snap.Containers[$LabConfig.CriblContainer].State -eq 'running') {
+        foreach ($o in $LabConfig.CriblOutputs) { $criblQueue[$o] = [Math]::Max(0, (Get-LabCriblQueueCount -Output $o)) }
+    }
     Write-LabLine (($rows | Format-Table Kind, Name, State, Detail -AutoSize -Wrap | Out-String).TrimEnd())
 
     $opinions = @($rows | Where-Object { $null -ne $_.Up })
@@ -90,7 +99,7 @@ function Invoke-LabStatusMain {
     $lab = 'mixed'
     if ($opinions.Count -gt 0 -and $up -eq $opinions.Count) { $lab = 'running' }
     elseif ($up -eq 0) { $lab = 'stopped' }
-    $queued = @(Get-LabQueued -Snapshot $snap -CriblQueueCount $criblQueue)
+    $queued = @(Get-LabQueued -Snapshot $snap -CriblQueueCounts $criblQueue)
     $queuedText = 'none'
     if ($queued.Count -gt 0) { $queuedText = $queued -join '; ' }
     Write-LabLine ''

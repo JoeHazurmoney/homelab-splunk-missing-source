@@ -157,7 +157,7 @@ function Invoke-LabStartMain {
     foreach ($h in @($LabConfig.LinuxHosts | Where-Object { $_.Forwards })) {
         Invoke-LabStep @s -Step 'rsyslog forward on' -Target $h.Alias -Describe "lab-host.sh forward-on on $($h.Alias)" -ActionArgs @($h.Alias) -Action {
             param($a)
-            ConvertTo-LabHostOutcome (Invoke-LabHost -HostAlias $a -Action 'forward-on') @('rsyslog_forward')
+            ConvertTo-LabHostOutcome (Invoke-LabHost -HostAlias $a -Action 'forward-on') @('rsyslog_forward', 'rsyslog_remote')
         }
     }
 

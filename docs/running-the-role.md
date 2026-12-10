@@ -381,6 +381,7 @@ In the table, "UF hosts" means the groups `uf_linux` and `uf_windows`. "Linux UF
 |---|---|---|---|
 | `server` | homepc | Deploys the Splunk apps `hl_server_base` and `hl_data_health`. | `wd2l-splunk` running. Docker Desktop signed in. |
 | `server_network` | homepc | Puts `wd2l-splunk` on the Docker network `hl-net`. | `wd2l-splunk` running. |
+| `wd2l_relay` | wd2l-logsrv | Adds rsyslog's input for the [wd2l relay copy](#the-wd2l-relay-copy). | wd2l's sender on that host. |
 | `cribl` | homepc | Deploys the `cribl` container and its config. | The image ([step 5](#step-5-pull-the-cribl-image)), `hl-net` and the vault. |
 | `install` | UF hosts | Installs the pinned UF and proves it connects through Cribl. | The UF package on pi5. Cribl up. |
 | `apps` | UF hosts | Deploys the TAs and the role's input apps. | The TA packages on pi5, and `install`. |
@@ -423,6 +424,10 @@ In the table, "UF hosts" means the groups `uf_linux` and `uf_windows`. "Linux UF
   restarts splunkd only when `indexes`, `inputs`, `props` or `web` conf changes. Otherwise it reloads.
 - **`server_network`** creates `hl-net` and attaches `wd2l-splunk` to it live. It attaches it again
   if needed.
+- **`wd2l_relay`** writes `/etc/rsyslog.d/91-wd2l-remote.conf` on `wd2l-logsrv` and opens TCP 601
+  in firewalld's `public` zone. It checks that SELinux lets rsyslog use that port. It also checks that
+  rsyslog listens only on the VM's main address. It restarts rsyslog only when the file changed.
+  While the lab is stopped, it updates the moved-aside copy and restarts nothing.
 - **`cribl`** runs the container with Docker Compose, the image by digest and 2
   [workers](glossary.md#worker). It sets Cribl's admin password and pushes the repo's `cribl/` config.
   After a change it runs a self-test (`hl_cribl_selftest`, below).
@@ -446,6 +451,42 @@ In the table, "UF hosts" means the groups `uf_linux` and `uf_windows`. "Linux UF
 
 **Keep the probe's path.** pi5's UF input watches exactly `/var/log/hl-devprobe/probe.log`. That
 input doesn't follow `hl_probe_dir`. So leave `hl_probe_dir` at its default, or the probe's data stops.
+
+### The wd2l relay copy
+
+wd2l issue 297 asks the lab to prove that a log keeps the name of the host it came from on the full
+wd2l path. So Cribl sends a **copy** of a few sources through wd2l, on top of the normal path:
+
+```
+UF on wd2l-recv or homepc -> Cribl -> Splunk                          (unchanged, index linux/windows)
+                               \-> rsyslog on wd2l-logsrv -> wd2l sender -> one-way link
+                                   -> wd2l receiver -> Splunk HEC     (the copy, index enclave1)
+```
+
+- **Which events:** the hosts in `hl_wd2l_relay_hosts` and the exact sources in
+  `hl_wd2l_relay_sources`. The defaults are `wd2l-recv`'s `/var/log/messages` and `homepc`'s
+  Application and System event logs. That is a few hundred small events a day.
+- **Cribl:** the route `r_wd2l_relay` isn't final, so Cribl sends a clone down it and the original
+  goes on to `r_uf`. Its pipeline `pl_wd2l_relay` runs the test block first, then writes the exact
+  JSON line the wd2l sender reads into the syslog message. The output `out_wd2l_relay` sends RFC 5424
+  over TCP with octet counting. Its queue drops new data when full, so it can never hold up
+  `out_splunk`.
+- **rsyslog:** `91-wd2l-remote.conf` forwards each message's text to the sender unchanged, through its
+  own disk queue. Those messages never reach the default ruleset, so `wd2l-logsrv`'s own logs and
+  `/var/log/messages` don't change. wd2l's own `90-wd2l.conf` is not touched.
+- **Index `enclave1`:** wd2l's HEC token may only write `enclave1` and `wd2l`. A copy in `linux` or
+  `windows` would also hide a broken direct path from data health. `dh_extra_expected` lists the two
+  new `enclave1` pairs, so they are expected rather than unregistered. Their criticality is 3, so they
+  never page.
+- **Names, not addresses:** the VM gets a new address at each boot. rsyslog binds to the address of
+  `wd2l-logsrv.mshome.net` when it starts, and the Cribl container resolves that same name.
+
+To check it, log a test line on `wd2l-recv` with `logger -t test "<marker>"`. In Splunk,
+`index=enclave1 "<marker>"` should show `host=wd2l-recv` and the fields `wd2l_stream` and `wd2l_seq`.
+The same line also lands in `index=linux`, through the normal path.
+
+To turn it off, set both lists to `[]` and run `--tags cribl`. To remove rsyslog's side too, run
+`--tags wd2l_relay_remove` after that.
 
 ### `audit-rules` package
 
@@ -699,6 +740,7 @@ if anything is left.
 | `audit_policy_remove` | homepc | Restores `auditpol` from the backup. |
 | `audit_rules_remove` | Linux UF hosts | The hardened audit rules (`zz-hl-zz-stig.rules`). |
 | `probe_remove` | pi5 | hl-devprobe's units, script, logrotate file and log folder. |
+| `wd2l_relay_remove` | wd2l-logsrv | `91-wd2l-remote.conf` (and a moved-aside copy), the firewalld port, and the relay's leftover rsyslog queue. |
 | `apps_remove` | UF hosts | The role's input apps, and the role's `local/inputs.conf` in the TAs. |
 | `uninstall` | UF hosts | The UF, its apps, the tamper rules, the account and packages the role added. |
 | `cribl_remove` | homepc | The `cribl` container, its volume and the compose folder. |
@@ -709,6 +751,8 @@ What each contract checks:
 - **`audit_policy_remove`**: the policy matches the backup, row by row.
 - **`audit_rules_remove`**: `auditctl -l` equals the baseline from before the first `audit_rules`.
 - **`probe_remove`**: nothing is left.
+- **`wd2l_relay_remove`**: no relay file, no firewalld port and no listener are left. wd2l's
+  `90-wd2l.conf` and its queue are never touched.
 - **`apps_remove`**: `hl_uf_outputs` stays unless you name it, so the heartbeat goes on. After a
   change, the role restarts the UF and checks it is still connected through Cribl. It skips that
   check when you named `hl_uf_outputs`, because the UF then sends nothing. Use `hl_apps_only` to
@@ -726,7 +770,7 @@ What each contract checks:
 A full removal, on pi5, in `~/homelab-splunk-missing-source/ansible`, venv on:
 
 ```bash
-ansible-playbook site.yml --tags audit_policy_remove,audit_rules_remove,probe_remove,uninstall,cribl_remove,server_remove
+ansible-playbook site.yml --tags audit_policy_remove,audit_rules_remove,probe_remove,wd2l_relay_remove,uninstall,cribl_remove,server_remove
 ```
 
 ### Retiring a host
@@ -1032,6 +1076,10 @@ The play waits `hl_uf_connect_timeout` (180 s) before it fails. Check these:
 Cribl's live config differs from the repo's. Most likely someone edited it in Cribl's UI or API. Undo
 the edit in Cribl, then run `cribl` again
 ([`cribl` doesn't undo edits made in Cribl](#cribl-doesnt-undo-edits-made-in-cribl)).
+
+The check also compares `out_wd2l_relay`'s format, host, port and queue setting with the role's. If
+only that value differs, Cribl ignored a setting it didn't understand. Look at `wd2l_relay` in the
+task's output.
 
 ### `cribl` stops at "The Cribl image is not on HOMEPC"
 

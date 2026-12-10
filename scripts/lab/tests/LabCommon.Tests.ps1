@@ -285,6 +285,16 @@ Describe 'docker helpers' {
         Get-LabCriblQueueCount | Out-Null
         Assert-MockCalled Invoke-LabDocker -Exactly 1 -Scope It -ParameterFilter { ($Arguments -join ' ') -like 'exec cribl sh -c find /opt/cribl/config-volume/state/queues -type f*' }
     }
+    It 'Get-LabCriblQueueCount -Output counts one output in every worker folder' {
+        Mock Invoke-LabDocker { [pscustomobject]@{ ExitCode = 0; Output = '0' } }
+        Get-LabCriblQueueCount -Output 'out_splunk' | Out-Null
+        Assert-MockCalled Invoke-LabDocker -Exactly 1 -Scope It -ParameterFilter { ($Arguments -join ' ') -like 'exec cribl sh -c find /opt/cribl/config-volume/state/queues/*/out_splunk -type f*' }
+        { Get-LabCriblQueueCount -Output 'x; rm -rf /' } | Should Throw
+    }
+    It 'names a Cribl output for each queue, and drains out_splunk' {
+        $LabConfig.CriblOutputs -contains $LabConfig.CriblDrainOutput | Should Be $true
+        $LabConfig.CriblOutputs -contains 'out_wd2l_relay' | Should Be $true
+    }
     It 'Clear-LabCriblQueue uses a throwaway container with the same volumes' {
         Mock Get-LabContainerState { [pscustomobject]@{ Name = 'cribl'; State = 'exited'; Health = 'none'; Image = 'sha256:abc' } }
         Mock Invoke-LabDocker { [pscustomobject]@{ ExitCode = 0; Output = '4' } }

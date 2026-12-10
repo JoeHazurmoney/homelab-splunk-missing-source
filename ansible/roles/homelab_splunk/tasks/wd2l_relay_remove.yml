@@ -1,0 +1,95 @@
+# wd2l_relay_remove (hl_wd2l_relay_server): undo wd2l_relay. Deletes the relay file (and a .lab-off
+# copy), closes the firewalld port, restarts rsyslog, then deletes the relay queue's leftover files
+# (copies the sender never got; the direct path to Splunk had them all). Checks nothing is left.
+# wd2l's 90-wd2l.conf and its wd2l_fwd queue are never touched. Remove Cribl's side first (route,
+# pipeline and output, with --tags cribl after taking them out of the repo), or Cribl queues the copy.
+- name: Read the state file
+  ansible.builtin.import_tasks: linux_state_read.yml
+
+- name: Note what the relay owns
+  ansible.builtin.set_fact:
+    hl_relay_rm_conf: "{{ (hl_state.wd2l_relay | default({})).conf | default(hl_wd2l_relay_conf) }}"
+    hl_relay_rm_zone: "{{ (hl_state.wd2l_relay | default({})).zone | default(hl_wd2l_relay_zone) }}"
+    hl_relay_rm_port: "{{ (hl_state.wd2l_relay | default({})).port | default(hl_wd2l_relay_port) | int }}"
+
+- name: List what is on the host
+  ansible.builtin.shell: &hl_relay_left_shell
+    cmd: |
+      set -o pipefail
+      for p in {{ hl_relay_rm_conf | quote }} {{ (hl_relay_rm_conf ~ '.lab-off') | quote }}; do
+        if [ -e "$p" ]; then echo "file $p"; fi
+      done
+      if firewall-cmd --permanent --zone={{ hl_relay_rm_zone | quote }} --query-port={{ hl_relay_rm_port }}/tcp >/dev/null 2>&1; then
+        echo "firewalld permanent {{ hl_relay_rm_port }}/tcp"
+      fi
+      if firewall-cmd --zone={{ hl_relay_rm_zone | quote }} --query-port={{ hl_relay_rm_port }}/tcp >/dev/null 2>&1; then
+        echo "firewalld runtime {{ hl_relay_rm_port }}/tcp"
+      fi
+      ss -ltnH 'sport = :{{ hl_relay_rm_port }}' | awk '{ print "listener " $4 }'
+    executable: /bin/bash
+  register: hl_relay_there
+  changed_when: false
+
+- name: Marker before the removal
+  ansible.builtin.include_tasks: marker_best_effort.yml
+  vars:
+    hl_marker_action: wd2l_relay_remove
+  when: hl_relay_there.stdout_lines | length > 0
+
+- name: Delete the relay file
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ hl_relay_rm_conf }}"
+    - "{{ hl_relay_rm_conf }}.lab-off"
+  register: hl_relay_rm_files
+
+- name: Note whether rsyslog must reload its config
+  ansible.builtin.set_fact:
+    hl_relay_rm_restart: "{{ hl_relay_rm_files is changed }}"
+
+- name: Close the relay port
+  ansible.posix.firewalld:
+    zone: "{{ hl_relay_rm_zone }}"
+    port: "{{ hl_relay_rm_port }}/tcp"
+    permanent: true
+    immediate: true
+    state: disabled
+
+- name: Check the rest of the rsyslog config
+  ansible.builtin.command:
+    argv: [rsyslogd, -N1]
+  changed_when: false
+  when: hl_relay_rm_restart | bool
+
+- name: Restart rsyslog without the relay
+  ansible.builtin.systemd_service:
+    name: rsyslog
+    state: restarted
+  when: hl_relay_rm_restart | bool
+
+# rsyslog saved the relay queue on shutdown, and nothing reads it any more
+- name: Delete the relay queue's leftover files
+  ansible.builtin.shell:
+    cmd: |
+      set -o pipefail
+      n=$(find /var/lib/rsyslog -maxdepth 1 -type f -name 'wd2l_remote*' | wc -l)
+      find /var/lib/rsyslog -maxdepth 1 -type f -name 'wd2l_remote*' -delete
+      echo "HL_QUEUE_FILES=$n"
+    executable: /bin/bash
+  register: hl_relay_rm_queue
+  changed_when: hl_relay_rm_queue.stdout is not search('HL_QUEUE_FILES=0')
+
+- name: Check nothing is left
+  ansible.builtin.shell: *hl_relay_left_shell
+  register: hl_relay_left
+  changed_when: false
+  failed_when: hl_relay_left.stdout_lines | length > 0
+
+- name: Drop the relay record
+  ansible.builtin.set_fact:
+    hl_state: "{{ hl_state | dict2items | rejectattr('key', 'eq', 'wd2l_relay') | items2dict }}"
+
+- name: Write the state file
+  ansible.builtin.import_tasks: linux_state_write.yml

@@ -13,10 +13,16 @@ syslog_devices:
     criticality: 2
 
 # What reaches Splunk over wd2l (spec 4.4 "existing" row): one row per real enclave1 host/sourcetype
-# pair, found with `| tstats count where index=enclave1 earliest=-24h by host sourcetype`. HEC, not
-# through Cribl, so no via=cribl. The expected tag turns each into a row (task 10).
+# pair, found with `| tstats count where index=enclave1 earliest=-24h by host sourcetype`. Splunk gets
+# them over HEC from wd2l-recv, so no via=cribl (the relay copy passes Cribl earlier, but Splunk's
+# last hop is still wd2l's HEC). The expected tag turns each into a row (task 10).
 dh_extra_expected:
   - {level: sourcetype, index: enclave1, host: pi5, sourcetype: syslog, collection: hec,
      via: wd2l-recv, profile: continuous, criticality: 3}
   - {level: sourcetype, index: enclave1, host: wd2l-logsrv, sourcetype: syslog, collection: hec,
      via: wd2l-recv, profile: continuous, criticality: 3}
+  # The wd2l relay copy (Cribl -> rsyslog on wd2l-logsrv -> wd2l; hl_wd2l_relay_hosts/_sources)
+  - {level: sourcetype, index: enclave1, host: wd2l-recv, sourcetype: syslog, collection: hec,
+     via: wd2l-recv, profile: continuous, criticality: 3}
+  - {level: sourcetype, index: enclave1, host: homepc, sourcetype: XmlWinEventLog, collection: hec,
+     via: wd2l-recv, profile: sporadic, criticality: 3}

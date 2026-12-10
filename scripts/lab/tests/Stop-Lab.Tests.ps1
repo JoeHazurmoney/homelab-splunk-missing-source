@@ -189,6 +189,19 @@ Describe 'Invoke-LabStopMain' {
         $code = Run
         $code | Should Be 0
         (Get-RowResult 'Cribl queue drain' 'cribl') | Should Match '^warning: 9 queue files left'
+        # Only out_splunk is waited for: the wd2l relay's rsyslog input is already off
+        Assert-MockCalled Get-LabCriblQueueCount -Scope It -ParameterFilter { $Output -eq 'out_splunk' }
+        Assert-MockCalled Get-LabCriblQueueCount -Exactly 0 -Scope It -ParameterFilter { $Output -ne 'out_splunk' }
+    }
+    It 'shows the wd2l relay input in the rsyslog forward off row' {
+        Mock Invoke-LabHost {
+            [pscustomobject]@{ Ok = $true; Result = 'ok'; Reason = ''; ExitCode = 0; Raw = ''; Values = @{
+                    rsyslog_forward = 'off'; rsyslog_queue_discarded_bytes = '0'; rsyslog_remote = 'off'; rsyslog_remote_queue_discarded_bytes = '512'
+                }
+            }
+        }
+        Run | Out-Null
+        (Get-RowResult 'rsyslog forward off' 'wd2l-logsrv') | Should Be 'ok: rsyslog_forward=off, rsyslog_queue_discarded_bytes=0, rsyslog_remote=off, rsyslog_remote_queue_discarded_bytes=512'
     }
     It 'fails the Cribl clear step when the leftovers cannot be deleted' {
         Mock Clear-LabCriblQueue { [pscustomobject]@{ Ok = $false; Removed = 0; Note = 'docker run failed' } }

@@ -15,6 +15,11 @@ RSYSLOG_CONF=/etc/rsyslog.d/90-wd2l.conf
 RSYSLOG_OFF=/etc/rsyslog.d/90-wd2l.conf.lab-off
 RSYSLOG_DIR=/var/lib/rsyslog
 RSYSLOG_QUEUE_NAME='wd2l_fwd*'
+# The wd2l relay's input (the role's wd2l_relay tag): Cribl's copy of other hosts' events, forwarded
+# to the same sender through its own queue. It moves with 90-wd2l.conf.
+REMOTE_CONF=/etc/rsyslog.d/91-wd2l-remote.conf
+REMOTE_OFF=/etc/rsyslog.d/91-wd2l-remote.conf.lab-off
+REMOTE_QUEUE_NAME='wd2l_remote*'
 SPOOL_DIR=/var/lib/wd2l/spool
 UF_UNIT=SplunkForwarder.service
 UF_HOME=/opt/splunkforwarder
@@ -115,63 +120,103 @@ act_status() {
     show_unit receiver wd2l-receiver.service
     show_unit capture wd2l-capture.service
     show_unit probe_timer "$PROBE_TIMER"
-    if [ -f "$RSYSLOG_CONF" ]; then
-        echo 'rsyslog_forward=on'
-    elif [ -f "$RSYSLOG_OFF" ]; then
-        echo 'rsyslog_forward=off'
-    else
-        echo 'rsyslog_forward=absent'
-    fi
+    printf 'rsyslog_forward=%s\n' "$(conf_state "$RSYSLOG_CONF" "$RSYSLOG_OFF")"
     printf 'rsyslog_queue_bytes=%s\n' "$(file_bytes "$RSYSLOG_DIR" "$RSYSLOG_QUEUE_NAME")"
+    printf 'rsyslog_remote=%s\n' "$(conf_state "$REMOTE_CONF" "$REMOTE_OFF")"
+    printf 'rsyslog_remote_queue_bytes=%s\n' "$(file_bytes "$RSYSLOG_DIR" "$REMOTE_QUEUE_NAME")"
     printf 'spool_files=%s\n' "$(file_count "$SPOOL_DIR")"
     printf 'spool_bytes=%s\n' "$(file_bytes "$SPOOL_DIR")"
 }
 
-discard_rsyslog_queue() {
+# on, off (moved aside by forward-off) or absent, for one rsyslog file.
+conf_state() {
+    if [ -f "$1" ]; then
+        echo on
+    elif [ -f "$2" ]; then
+        echo off
+    else
+        echo absent
+    fi
+}
+
+# Prints <key>=<bytes> and deletes one queue's files. Only call it while rsyslog does not use them.
+discard_queue() {
     local bytes
-    bytes=$(file_bytes "$RSYSLOG_DIR" "$RSYSLOG_QUEUE_NAME")
-    delete_files "$RSYSLOG_DIR" "$RSYSLOG_QUEUE_NAME"
-    printf 'rsyslog_queue_discarded_bytes=%s\n' "$bytes"
+    bytes=$(file_bytes "$RSYSLOG_DIR" "$2")
+    delete_files "$RSYSLOG_DIR" "$2"
+    printf '%s=%s\n' "$1" "$bytes"
+}
+
+# The forward files and their moved-aside names, in the same order.
+RSYSLOG_LIVE=("$RSYSLOG_CONF" "$REMOTE_CONF")
+RSYSLOG_ASIDE=("$RSYSLOG_OFF" "$REMOTE_OFF")
+
+# Moves every forward file that is on (to=off) aside, or every one that is off (to=on) back, then
+# checks the config and restarts rsyslog once. A rejected config undoes every move.
+# Same folder, so the SELinux label stays. rsyslog only loads *.conf.
+move_forward_files() {
+    local to=$1 i from dest
+    local -a moved=()
+    for i in "${!RSYSLOG_LIVE[@]}"; do
+        if [ -f "${RSYSLOG_LIVE[$i]}" ] && [ -e "${RSYSLOG_ASIDE[$i]}" ]; then
+            fail "both ${RSYSLOG_LIVE[$i]} and ${RSYSLOG_ASIDE[$i]} exist: fix by hand"
+        fi
+        if [ -f "${RSYSLOG_ASIDE[$i]}" ] && [ -e "${RSYSLOG_LIVE[$i]}" ]; then
+            fail "both ${RSYSLOG_LIVE[$i]} and ${RSYSLOG_ASIDE[$i]} exist: fix by hand"
+        fi
+    done
+    for i in "${!RSYSLOG_LIVE[@]}"; do
+        if [ "$to" = off ]; then from=${RSYSLOG_LIVE[$i]}; dest=${RSYSLOG_ASIDE[$i]}; else from=${RSYSLOG_ASIDE[$i]}; dest=${RSYSLOG_LIVE[$i]}; fi
+        [ -f "$from" ] || continue
+        if ! priv mv "$from" "$dest"; then
+            undo_moves "$to" "${moved[@]}"
+            fail "could not move $from"
+        fi
+        moved+=("$i")
+    done
+    [ "${#moved[@]}" -gt 0 ] || return 0
+    if ! check_rsyslog; then
+        undo_moves "$to" "${moved[@]}"
+        if [ "$to" = off ]; then fail 'rsyslogd -N1 rejected the config after the move (moved back)'; fi
+        fail 'rsyslogd -N1 rejected the config (moved aside again)'
+    fi
+    priv systemctl restart rsyslog || fail 'could not restart rsyslog'
+}
+
+undo_moves() {
+    local to=$1 i
+    shift
+    for i in "$@"; do
+        if [ "$to" = off ]; then
+            priv mv "${RSYSLOG_ASIDE[$i]}" "${RSYSLOG_LIVE[$i]}"
+        else
+            priv mv "${RSYSLOG_LIVE[$i]}" "${RSYSLOG_ASIDE[$i]}"
+        fi
+    done
 }
 
 act_forward_off() {
-    if [ -f "$RSYSLOG_CONF" ]; then
-        [ -e "$RSYSLOG_OFF" ] && fail "both $RSYSLOG_CONF and $RSYSLOG_OFF exist: fix by hand"
-        # Same folder, so the SELinux label stays. rsyslog only loads *.conf.
-        priv mv "$RSYSLOG_CONF" "$RSYSLOG_OFF" || fail 'could not move the rsyslog config aside'
-        if ! check_rsyslog; then
-            priv mv "$RSYSLOG_OFF" "$RSYSLOG_CONF"
-            fail 'rsyslogd -N1 rejected the config after the move (moved back)'
-        fi
-        priv systemctl restart rsyslog || fail 'could not restart rsyslog'
-        echo 'rsyslog_forward=off'
-    elif [ -f "$RSYSLOG_OFF" ]; then
-        echo 'rsyslog_forward=off'
-    else
-        echo 'rsyslog_forward=absent'
-        return 0
-    fi
-    # rsyslog no longer has the queue open, so the files can go. imjournal.state stays.
-    discard_rsyslog_queue
+    move_forward_files off
+    local fwd remote
+    fwd=$(conf_state "$RSYSLOG_CONF" "$RSYSLOG_OFF")
+    remote=$(conf_state "$REMOTE_CONF" "$REMOTE_OFF")
+    printf 'rsyslog_forward=%s\nrsyslog_remote=%s\n' "$fwd" "$remote"
+    # rsyslog no longer has these queues open, so the files can go. imjournal.state stays.
+    if [ "$fwd" = off ]; then discard_queue rsyslog_queue_discarded_bytes "$RSYSLOG_QUEUE_NAME"; fi
+    if [ "$remote" = off ]; then discard_queue rsyslog_remote_queue_discarded_bytes "$REMOTE_QUEUE_NAME"; fi
 }
 
 act_forward_on() {
-    if [ -f "$RSYSLOG_OFF" ]; then
-        [ -e "$RSYSLOG_CONF" ] && fail "both $RSYSLOG_CONF and $RSYSLOG_OFF exist: fix by hand"
-        # An old queue would replay events from before the stop.
-        discard_rsyslog_queue
-        priv mv "$RSYSLOG_OFF" "$RSYSLOG_CONF" || fail 'could not move the rsyslog config back'
-        if ! check_rsyslog; then
-            priv mv "$RSYSLOG_CONF" "$RSYSLOG_OFF"
-            fail 'rsyslogd -N1 rejected the config (moved aside again)'
-        fi
-        priv systemctl restart rsyslog || fail 'could not restart rsyslog'
-        echo 'rsyslog_forward=on'
-    elif [ -f "$RSYSLOG_CONF" ]; then
-        echo 'rsyslog_forward=on'
-    else
-        echo 'rsyslog_forward=absent'
+    # An old queue would replay events from before the stop: empty it before its file goes back.
+    if [ "$(conf_state "$RSYSLOG_CONF" "$RSYSLOG_OFF")" = off ] && [ ! -e "$RSYSLOG_CONF" ]; then
+        discard_queue rsyslog_queue_discarded_bytes "$RSYSLOG_QUEUE_NAME"
     fi
+    if [ "$(conf_state "$REMOTE_CONF" "$REMOTE_OFF")" = off ] && [ ! -e "$REMOTE_CONF" ]; then
+        discard_queue rsyslog_remote_queue_discarded_bytes "$REMOTE_QUEUE_NAME"
+    fi
+    move_forward_files on
+    printf 'rsyslog_forward=%s\nrsyslog_remote=%s\n' "$(conf_state "$RSYSLOG_CONF" "$RSYSLOG_OFF")" \
+        "$(conf_state "$REMOTE_CONF" "$REMOTE_OFF")"
 }
 
 act_wd2l_stop() {

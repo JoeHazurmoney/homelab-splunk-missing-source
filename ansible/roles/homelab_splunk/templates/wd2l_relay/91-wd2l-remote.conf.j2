@@ -1,0 +1,31 @@
+# Managed by the homelab_splunk role (`wd2l_relay` tag); local edits are overwritten. wd2l issue 297.
+# Cribl's out_wd2l_relay sends RFC 5424 syslog over TCP, framed by octet counting. Each message text
+# (MSG) is already the exact JSON line the wd2l sender reads, with the event's own host, source,
+# sourcetype, index and _time. This file forwards that text unchanged to the sender.
+# It stands alone: wd2l's 90-wd2l.conf and the local logs it sends are not touched, and remote
+# messages never enter the default ruleset (so not /var/log/messages and not wd2l_out either).
+# The lab's Stop-Lab.ps1 moves this file aside with 90-wd2l.conf, and Start-Lab.ps1 puts it back.
+
+# Windows events are long. Above wd2l's --max-event, so the sender is the one that truncates and
+# flags an event; a message cut here would reach the sender as broken JSON (its bad_input count).
+global(maxMessageSize="{{ hl_wd2l_relay_max_message }}")
+
+module(load="imtcp")
+
+# MSG only: no syslog header, no added space, no newline (omfwd's traditional framing adds one).
+template(name="wd2l_remote_msg" type="list") {
+  property(name="msg")
+}
+
+ruleset(name="wd2l_remote") {
+  # Its own disk-assisted queue, so a sender restart loses nothing and local logs never wait on it.
+  action(type="omfwd" target="127.0.0.1" port="10070" protocol="tcp" TCP_Framing="traditional"
+         template="wd2l_remote_msg"
+         queue.type="LinkedList" queue.filename="wd2l_remote" queue.maxDiskSpace="1g"
+         queue.saveOnShutdown="on" action.resumeRetryCount="-1" action.resumeInterval="5")
+}
+
+# The management address only (resolved at start), never the egress NIC. TCP {{ hl_wd2l_relay_port }} is
+# syslogd_port_t in the SELinux policy. Octet-counted frames up to the message limit.
+input(type="imtcp" address="{{ hl_wd2l_relay_listen }}" port="{{ hl_wd2l_relay_port }}" ruleset="wd2l_remote"
+      maxFrameSize="{{ hl_wd2l_relay_max_message }}")

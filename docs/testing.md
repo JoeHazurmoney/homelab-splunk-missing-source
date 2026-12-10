@@ -57,8 +57,23 @@ cd ansible && ansible-lint --strict && ansible-playbook site.yml --syntax-check
 | `tests/spl/dash.sh sync` | *DH Sync expected* upserts by `_key`, so rows it doesn't change stay as they were. |
 | `tests/server/hl_server_app_test.sh` | The `server` helper handles `local/inputs.conf` correctly across a token rotation. |
 | `tests/cribl/hl_cribl_config_test.sh` | The `cribl` helper's file swap works. |
+| `scripts/lab/tests/*.Tests.ps1` | The lab stop, start and status scripts plan and report the right steps. They use mocks and touch no host. |
+| `scripts/lab/tests/lab-host-forward.test.sh` | `lab-host.sh forward-off` and `forward-on` move both rsyslog files together, and undo the move when rsyslog's check fails. |
 
-These suites use throwaway objects named `dhtest_*`. They remove them on exit.
+The SPL suites use throwaway objects named `dhtest_*`. They remove them on exit.
+
+The lab script tests run on the PC, not in CI. From the repo root:
+
+```powershell
+Invoke-Pester scripts/lab/tests
+```
+
+The shell test runs only inside a container, because it fakes `sudo` and `systemctl`. From Git Bash:
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/repo:ro" python:3.14.10-slim \
+  bash /repo/scripts/lab/tests/lab-host-forward.test.sh
+```
 
 More detail on two of them:
 - **`tests/spl/run.sh`** runs every case at a fixed clock.
