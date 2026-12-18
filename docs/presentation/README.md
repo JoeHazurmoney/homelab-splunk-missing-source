@@ -10,11 +10,14 @@ worked example.
 
 ## What is here
 
+- **The deck** is [why-more-data-didnt-mean-more-answers.pptx](why-more-data-didnt-mean-more-answers.pptx).
+  It is editable PowerPoint, with speaker notes.
+- **A PDF copy** to hand out is [why-more-data-didnt-mean-more-answers.pdf](why-more-data-didnt-mean-more-answers.pdf)
+  (16 pages, no notes). Both were exported on 2026-12-17. After a change to the deck, export both
+  again.
 - **The source** is in `project/`, laid out like [the adoption deck](../adoption/deck/README.md).
   `project/deck.json` lists the slides in order. `project/deck.css` holds the shared look.
   `project/slides/` has one HTML file per slide. Each slide's speaker notes are in its `<aside>`.
-- **No PowerPoint or PDF yet.** The adoption deck keeps both exports next to its source. Export
-  these from the Slides artifact and add them here.
 - **Fonts** (Space Grotesk, Inter, JetBrains Mono) load from Google Fonts, as listed in
   `project/deck.json`.
 
