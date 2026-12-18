@@ -1,0 +1,18 @@
+<section id="handoff">
+<div class="head">
+<p class="kicker">Capture 3 · The handoff note</p>
+<h2>Every session starts where the last one stopped</h2>
+</div>
+<div class="row" style="gap:64px;flex:1">
+<div class="col" style="width:820px;flex:none;gap:24px">
+<div class="panel rise d1"><p class="file">…-handoff.md · excerpt</p><p class="code"><span class="d">---</span><br><span class="k">type:</span> Handoff<br><span class="k">description:</span> Current state, next steps and<br>  rules for the backup of Joe's Claude Code<br>  setup in ~/.claude.<br><span class="k">tags:</span> [homelab-claude-dev-env, claude-handoff]<br><span class="k">projects:</span> [homelab-claude-dev-env]<br><span class="k">status:</span> stable<br><span class="k">updated:</span> 2026-12-16<br><span class="k">stale_after:</span> 2027-01-15T00:00:00-07:00<br><span class="d">---</span><br><span class="h"># homelab-claude-dev-env handoff</span><br><span class="d">…</span><br>Keep it under ~1,000 words: <span class="k">replace</span> Status<br>and Next, don't append.</p></div>
+</div>
+<div class="tl" style="flex:1">
+<div class="tl-step rise d1"><div class="tl-dot"><div class="dot"></div><div class="line"></div></div><div class="tl-body"><h3>Session starts</h3><p class="txt">A hook loads it: ~2.2K tokens, capped.</p></div></div>
+<div class="tl-step rise d2"><div class="tl-dot"><div class="dot"></div><div class="line"></div></div><div class="tl-body"><h3>Work happens</h3><p class="txt">Details live in files and git. Compaction at 250K tokens keeps the window lean.</p></div></div>
+<div class="tl-step rise d3"><div class="tl-dot"><div class="dot"></div><div class="line"></div></div><div class="tl-body"><h3>A reminder fires</h3><p class="mono-quote">Handoff check (…): the handoff note isn't updated yet this session.</p><p class="txt">First working reply, then about every 10.</p></div></div>
+<div class="tl-step rise d4"><div class="tl-dot"><div class="dot"></div></div><div class="tl-body" style="padding-bottom:0"><h3>Session ends</h3><p class="txt">Replace Status and Next; log the rest.</p></div></div>
+</div>
+</div>
+<aside>This is the piece I built this week, and it follows Anthropic's long-running agent guidance closely. Their pattern: every session reads a progress file and the git log, does one step, then leaves clean notes for the next session. My version is a handoff note in my notes vault. A start-up hook loads it into every session, about 2,200 tokens with a hard cap, so it can't grow without limit. The note has a stale-after date, so an old note gets flagged instead of trusted. A second hook reminds the model to update the note: once on the first working reply, then after about ten working replies with no update. At the end, the Status and Next sections are replaced, not appended to, and history goes to a separate log that doesn't load. The same idea fits a long data analysis: a running findings file, kept short and current, beats a transcript nobody rereads.</aside>
+</section>

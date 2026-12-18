@@ -1,0 +1,18 @@
+<section id="skills" class="tone">
+<div class="head">
+<p class="kicker">Capture 2 · Skills</p>
+<h2>Skills load only when they're needed</h2>
+</div>
+<div class="row" style="gap:64px;flex:1">
+<div class="col" style="width:880px;flex:none;gap:24px">
+<div class="panel rise d1"><p class="file">Loads at startup · about 70 tokens</p><p class="code"><span class="d">---</span><br><span class="k">name:</span> decision-records<br><span class="k">description:</span> Use when a choice with real<br>  trade-offs is made or questioned in a<br>  project with a vault handoff, or when<br>  updating the handoff. <span class="d">…</span><br><span class="d">---</span></p></div>
+<div class="panel faded rise d2"><p class="file" style="background:#9AA3B5">Loads only when a task needs it</p><p class="code"># Decision records<br>Joe keeps a project's decision records in his<br>Obsidian vault, beside the project's handoff<br>note. <span class="d">…</span> It explains a choice. It is not a ban.</p></div>
+</div>
+<div class="col" style="flex:1;gap:40px;justify-content:center">
+<div class="col rise d2" style="gap:8px"><p class="bignum">1.4 KB</p><p class="muted">What my five skills cost at every startup: just names and descriptions.</p></div>
+<div class="col rise d3" style="gap:8px"><p class="bignum" style="color:#14213D">22 KB</p><p class="muted">Their full text, loaded only when a task needs it.</p></div>
+<p class="lead rise d4" style="color:#14213D"><b>94%</b> stays out of the window until it's needed.</p>
+</div>
+</div>
+<aside>A skill is a folder with a SKILL.md file: a short header, then the full how-to. This is called progressive disclosure. At startup the model sees only each skill's name and description. When a task matches the description, it reads the rest. The Agent Skills spec suggests about 100 tokens of header per skill and a body under 5,000 tokens. On my setup, five skills cost 1.4 KB at startup, against 22 KB if every body loaded every time. So 94 percent stays out of the window until it's useful. The lesson for big data work is the same: give the model an index of what exists, and let it pull the detail it needs, instead of loading everything up front. Agent Skills was published as an open standard in December 2025.</aside>
+</section>

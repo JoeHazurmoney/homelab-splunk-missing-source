@@ -1,0 +1,16 @@
+<section id="labs" class="tone foot">
+<div class="head">
+<p class="kicker">What the labs recommend</p>
+<h2>Keep the window small and the notes outside it</h2>
+</div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:28px">
+<div class="card rise d1" style="flex-direction:row;gap:32px;align-items:center"><p class="num" style="width:280px;flex:none">−84%</p><div class="col" style="gap:8px"><h3>Clear and compact</h3><p class="txt">Drop stale tool results. Summarize at natural breaks. Tokens saved in a 100-turn test.</p></div></div>
+<div class="card rise d2" style="flex-direction:row;gap:32px;align-items:center"><p class="num" style="width:280px;flex:none">+39%</p><div class="col" style="gap:8px"><h3>Write it down</h3><p class="txt">Keep notes in files the agent reads back later. Gain on an agentic search test.</p></div></div>
+<div class="card rise d3" style="flex-direction:row;gap:32px;align-items:center"><p class="num" style="width:280px;flex:none">−98.7%</p><div class="col" style="gap:8px"><h3>Load just in time</h3><p class="txt">Fetch tool details only when needed: 150K tokens down to 2K in one example.</p></div></div>
+<div class="card rise d4" style="flex-direction:row;gap:32px;align-items:center"><p class="num" style="width:280px;flex:none">+90%</p><div class="col" style="gap:8px"><h3>Split the work</h3><p class="txt">Sub-agents each get a clean window. Better research results, at about 15× chat's tokens.</p></div></div>
+</div>
+<div class="fill"></div>
+<p class="lead" style="color:#14213D">The pattern: <b>less in the window, more in files and tools.</b></p>
+<p class="source">Anthropic's own tests, 2025: context management · code execution with MCP · multi-agent research</p>
+<aside>Here is what the labs actually do, with their own numbers. These are vendor tests, so read them as direction, not guarantees. Clear and compact: Anthropic's context editing drops old tool results, and in a 100-turn web search test it cut token use by 84 percent. Compaction does the same at natural breaks: summarize, then continue in a fresh window. Write it down: their memory tool lets the agent keep notes in files outside the window. Memory plus context editing improved an agentic search test by 39 percent; context editing alone gave 29. Load just in time: instead of loading every tool's full description up front, the agent finds and loads only what it needs. In one example that cut 150,000 tokens to 2,000. Split the work: a lead agent hands pieces to sub-agents, each with a clean window. Their multi-agent research system beat a single agent by about 90 percent on an internal test. But it used about 15 times the tokens of a chat, and on a browsing benchmark, token use alone explained 80 percent of the variation in results. So it's worth it for big, valuable tasks, not everything. OpenAI and Google have similar features, such as server-side compaction.</aside>
+</section>

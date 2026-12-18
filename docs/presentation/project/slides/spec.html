@@ -1,0 +1,25 @@
+<section id="spec" class="tone foot">
+<div class="head">
+<p class="kicker">Spec-driven development</p>
+<h2>Write the goal down before the build starts</h2>
+</div>
+<div class="flow">
+<div class="step rise d1"><h3>Spec</h3><p class="txt">What and why. Goals, non-goals, and how we'll know it's done.</p></div>
+<x-shape kind="arrow-right" class="fadein d2" style="background:#A2471A"></x-shape>
+<div class="step rise d2"><h3>Plan</h3><p class="txt">How. Design choices, and the open questions to test first.</p></div>
+<x-shape kind="arrow-right" class="fadein d3" style="background:#A2471A"></x-shape>
+<div class="step rise d3"><h3>Tasks</h3><p class="txt">Small steps, in order, each with its own check.</p></div>
+<x-shape kind="arrow-right" class="fadein d4" style="background:#A2471A"></x-shape>
+<div class="step hot rise d4"><h3>Build and check</h3><p class="txt">One task at a time. Test, commit, update the progress file.</p></div>
+</div>
+<div class="row" style="gap:24px">
+<div class="card rise d5"><p class="tag">GitHub Spec Kit</p><p class="txt" style="font-size:24px">specify → plan → tasks → implement. Unknowns are flagged, not guessed.</p></div>
+<div class="card rise d5"><p class="tag">Kiro</p><p class="txt" style="font-size:24px">requirements.md, design.md and tasks.md. Tasks are ticked off as work goes.</p></div>
+<div class="card rise d6"><p class="tag">OpenAI ExecPlans</p><p class="txt" style="font-size:24px">One living plan. A fresh agent can restart from it alone.</p></div>
+<div class="card rise d6"><p class="tag">Anthropic harness</p><p class="txt" style="font-size:24px">200+ features in JSON, all failing. Agents may only flip "passes".</p></div>
+</div>
+<div class="fill"></div>
+<p class="lead" style="color:#14213D">The spec lives in files, so <b>compaction can't erase it</b>, and it says what “done” means.</p>
+<p class="source">Sources: GitHub Spec Kit · Kiro docs · OpenAI cookbook, ExecPlans · Anthropic, long-running agent harnesses</p>
+<aside>The current best practice for long runs is spec-driven development. You write down the goal before any code. The spec says what and why, including what's out of scope, and how you'll know it's done. The plan says how, and lists the unknowns to test first. Tasks break it into small steps, each with its own check. Then the agent builds one task at a time: test it, commit it, and update a progress file. Every major vendor has landed on the same shape. GitHub's Spec Kit runs specify, plan, tasks, implement, and flags anything unclear instead of guessing. Amazon's Kiro writes requirements, design and tasks files, and ticks tasks off as it goes. OpenAI's ExecPlans keep one living plan with progress and a decision log. Their rule is that a brand-new agent must be able to restart from the plan alone. Anthropic's harness writes a JSON list of over 200 features, all marked failing, and agents may only change the pass field, never delete a test. Why it works: the spec sits outside the context window. Compaction can summarize the chat, but it can't touch the files. And the spec gives the run a finish line a test can check.</aside>
+</section>

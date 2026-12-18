@@ -1,0 +1,18 @@
+<section id="budget" class="foot">
+<div class="head">
+<p class="kicker">Why it happens</p>
+<h2>Attention is a budget, not a bucket</h2>
+</div>
+<div class="col" style="gap:16px">
+<p class="quote rise">“Good context engineering means finding the smallest possible set of high-signal tokens that maximize the likelihood of some desired outcome.”</p>
+<p class="quote-by">Anthropic, "Effective context engineering for AI agents" (Sept 2025)</p>
+</div>
+<div class="fill"></div>
+<div class="row">
+<div class="card rise d1"><h3>Every token competes</h3><p class="txt">The model weighs each token against all the others. As the window fills, its focus spreads thin.</p></div>
+<div class="card rise d2"><h3>Look-alikes hurt most</h3><p class="txt">Text that resembles the answer, but isn't, pulls the model off course. Big data sets are full of it.</p></div>
+<div class="card rise d3"><h3>Every turn pays again</h3><p class="txt">Each turn sends the whole window again. Caching cuts the bill, not the distraction.</p></div>
+</div>
+<p class="source">Anthropic calls the decline "context rot": recall falls as the token count grows, and it shows up across all models.</p>
+<aside>Anthropic's engineering team frames context as a finite budget. Each new token uses some of the model's attention, so more context isn't free even when it fits. Their advice is to find the smallest set of high-signal tokens that gets the result. Three reasons. First, the model relates every token to every other token, so focus thins as the window grows. Second, Chroma found that distractors, text that looks like the answer but isn't, do the most damage, and a big real-world data set is full of near-duplicates. Third, cost and speed: in a chat or agent loop, each turn resends the whole context. Prompt caching makes that cheaper, but the model still has to attend to all of it.</aside>
+</section>

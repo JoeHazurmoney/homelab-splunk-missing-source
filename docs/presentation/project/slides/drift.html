@@ -1,0 +1,19 @@
+<section id="drift" class="foot">
+<div class="head">
+<p class="kicker">Long runs on one thread</p>
+<h2>Agents now work for hours, and drift in three ways</h2>
+</div>
+<div class="row">
+<div class="card rise d1"><p class="num">30+ hrs</p><p class="txt">Claude Sonnet 4.5 kept focus on one complex task.</p></div>
+<div class="card rise d2"><p class="num">7+ hrs</p><p class="txt">OpenAI Codex, from one prompt, using a written plan.</p></div>
+<div class="card rise d3"><p class="num">2 weeks</p><p class="txt">Anthropic's C compiler: about 2,000 sessions, chained by files.</p></div>
+</div>
+<div class="row">
+<div class="card rise d4" style="border-top:6px solid #A2471A"><h3>Does too much at once</h3><p class="txt">Tries to build it all in one pass, and runs out of window halfway.</p></div>
+<div class="card rise d5" style="border-top:6px solid #A2471A"><h3>Forgets at compaction</h3><p class="txt">Each summary keeps the gist. The why, the limits and the edge cases fall out.</p></div>
+<div class="card rise d6" style="border-top:6px solid #A2471A"><h3>Declares victory early</h3><p class="txt">Sees progress and calls it done, without a real test.</p></div>
+</div>
+<p class="lead" style="color:#14213D;margin-top:auto">All three are fixed <b>outside the chat</b>: a written spec, small tasks, and a real test.</p>
+<p class="source">Sources: Anthropic (Sonnet 4.5 launch; long-running agent harnesses; C compiler) · OpenAI cookbook, ExecPlans</p>
+<aside>A few slides on a related question: how do you keep one agent working toward one goal for a long time? Models can now stay on a task much longer than a year ago. Anthropic reported Sonnet 4.5 keeping focus for more than 30 hours. OpenAI says a written plan let Codex work more than 7 hours from one prompt. Anthropic's C compiler project ran for two weeks, but as about 2,000 separate sessions tied together by files and tests. That's the honest picture of multi-day work today: it's rarely one unbroken window. It's many windows, or many compactions, held together by what's written down. Anthropic's long-running agent post names the ways it goes wrong. The agent tries to do everything at once and runs out of room. Each compaction drops detail, so the reasons and the limits fade first. And a later session sees lots of progress and declares the job done, often after only a unit test. All three are fixed outside the chat, which is the next slide.</aside>
+</section>

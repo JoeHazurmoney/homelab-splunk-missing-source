@@ -1,0 +1,24 @@
+<section id="bigdata" class="foot">
+<div class="head">
+<p class="kicker">Massive data sets</p>
+<h2>Have the model write code, not read rows</h2>
+</div>
+<div class="flow">
+<div class="step rise d1"><h3>Data set</h3><p class="txt">Millions of rows. Never pasted in whole.</p></div>
+<x-shape kind="arrow-right" class="fadein d2" style="background:#A2471A"></x-shape>
+<div class="step rise d2"><h3>Code</h3><p class="txt">The model writes queries to filter, count and sample.</p></div>
+<x-shape kind="arrow-right" class="fadein d3" style="background:#A2471A"></x-shape>
+<div class="step rise d3"><h3>Chunks</h3><p class="txt">Small slices, each with one clear question.</p></div>
+<x-shape kind="arrow-right" class="fadein d4" style="background:#A2471A"></x-shape>
+<div class="step rise d4"><h3>Sub-agents</h3><p class="txt">One chunk each, in a clean window. Notes in a set format.</p></div>
+<x-shape kind="arrow-right" class="fadein d5" style="background:#A2471A"></x-shape>
+<div class="step hot rise d5"><h3>Merge</h3><p class="txt">Combine the notes. Check claims against source rows.</p></div>
+</div>
+<div class="fill"></div>
+<div class="row" style="gap:48px">
+<div class="col" style="flex:1;gap:12px"><h3>Why it works</h3><p class="muted">The model never holds the whole data set. Code does the counting. The model does the judging, one clean piece at a time, and leaves a trail you can check.</p></div>
+<div class="card" style="flex:1"><p class="tag">Research direction</p><p class="txt"><b style="color:#14213D">Recursive Language Models</b> (MIT, Dec 2025) keep the data in a code workspace. The model calls itself on pieces, and handled inputs about 100× its window.</p></div>
+</div>
+<p class="source">Sources: Anthropic engineering blog · Zhang, Kraska and Khattab, "Recursive Language Models", arXiv 2512.24601</p>
+<aside>This is probably the most useful slide for the data-set question. If you paste a huge data set into a model, you hit every problem on the last three slides at once. The pattern the labs and researchers use is different. The model writes code, such as SQL or Python, to filter, count and sample. Exact numbers come from code, not from the model eyeballing rows. Then the data is cut into slices, each with a clear question. Sub-agents each read one slice in a clean window and write notes in a fixed format, like a table or JSON. Finally, a merge step combines the notes and checks each claim against the source rows. MIT's Recursive Language Models paper takes this further. The data lives as a variable in a code workspace, and the model calls copies of itself on the parts it needs. They report handling inputs about 100 times larger than the model's window. If the other team pasted data in bulk and asked for insights, this is the gap I'd look at first.</aside>
+</section>

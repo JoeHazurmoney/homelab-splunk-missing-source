@@ -1,0 +1,23 @@
+<section id="window" class="foot">
+<div class="head">
+<p class="kicker">The evidence</p>
+<h2>A bigger window isn't a better memory</h2>
+</div>
+<div class="row" style="gap:64px;flex:1">
+<div class="col" style="width:720px;flex:none;gap:32px">
+<p class="muted">GPT-4o on the NoLiMa recall test</p>
+<div class="bars">
+<div class="col rise d1" style="gap:10px"><div class="bar-label"><p>Short input</p><p><b>99.3%</b></p></div><div class="bar-track"><div class="bar" style="width:636px"></div></div></div>
+<div class="col rise d2" style="gap:10px"><div class="bar-label"><p>32K tokens</p><p class="accent"><b>69.7%</b></p></div><div class="bar-track"><div class="bar hot" style="width:446px"></div></div></div>
+</div>
+<p class="muted">32K tokens is about 3% of a 1M window. The drop starts long before the window is full.</p>
+</div>
+<div class="col" style="flex:1;gap:28px">
+<div class="col rise d2" style="gap:6px"><h3>Chroma, 18 models (2025)</h3><p class="muted">Every model got less reliable as input grew, even on simple tasks. Look-alike distractors made it worse.</p></div>
+<div class="col rise d3" style="gap:6px"><h3>NoLiMa, 13 models (ICML 2025)</h3><p class="muted">At 32K tokens, 11 of 13 models fell below half their short-input score.</p></div>
+<div class="col rise d4" style="gap:6px"><h3>Lost in the middle (2023)</h3><p class="muted">Facts in the middle of a long input were missed more than facts near the start or end.</p></div>
+</div>
+</div>
+<p class="source">Sources: Chroma, "Context Rot" (2025) · Modarressi et al., "NoLiMa", arXiv 2502.05167 · Liu et al., "Lost in the Middle", arXiv 2307.03172</p>
+<aside>The key point: a model that accepts a million tokens does not use a million tokens well. Chroma tested 18 models in 2025 and every one got less reliable as the input grew, even on simple tasks. Text that looked like the answer but wasn't made it worse. The NoLiMa study tested 13 models that claim at least 128K of context. When the answer wasn't a simple word match, 11 of them fell below half their short-input score by 32K tokens. GPT-4o, one of the best, went from 99.3% to 69.7%. The older "lost in the middle" paper found a U shape: models use the start and end of a long input best and the middle worst. Later work finds that effect varies by model, so treat it as a tendency, not a law. For the data-set question: pasting in more data can lower the quality of the answer.</aside>
+</section>

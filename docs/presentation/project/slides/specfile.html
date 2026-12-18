@@ -1,0 +1,20 @@
+<section id="specfile">
+<div class="head">
+<p class="kicker">Capture 5 · The supply chain spec</p>
+<h2>Big goal at the top, testable steps at the bottom</h2>
+</div>
+<div class="row" style="gap:64px;flex:1">
+<div class="col" style="width:820px;flex:none;gap:24px">
+<div class="panel rise d1"><p class="file">P1-F4 Vet.md · one story, excerpt</p><p class="code"><span class="h">### P1-F4-S2 Malware scan</span><br><span class="d">…</span><br>- <span class="k">**Story:**</span> As a security officer, I want every file scanned for malware with current signatures, so that known-bad content is stopped before promotion.<br>- <span class="k">**Acceptance criteria:**</span><br>  1. `clamscan` runs on every file and image layer, …<br>  2. Any detection marks the file `rejected`.<br>  3. The record holds the scan result and the database version.<br>  4. <span class="k">**Negative test:**</span> the EICAR test file, added as a catalog entry in a test drop, is rejected.<br><span class="d">…</span></p></div>
+<p class="muted">The negative test is the point: done means bad input is caught, not just that good input runs.</p>
+</div>
+<div class="tl" style="flex:1">
+<div class="tl-step rise d1"><div class="tl-dot"><div class="dot"></div><div class="line"></div></div><div class="tl-body"><h3>Architecture doc</h3><p class="txt">The why. Lives in the repo as Markdown.</p></div></div>
+<div class="tl-step rise d2"><div class="tl-dot"><div class="dot"></div><div class="line"></div></div><div class="tl-body"><h3>Phased plan</h3><p class="txt">3 phases, each ends at a testable gate.</p></div></div>
+<div class="tl-step rise d3"><div class="tl-dot"><div class="dot"></div><div class="line"></div></div><div class="tl-body"><h3>Features and stories</h3><p class="txt">61 stories, each with acceptance criteria.</p></div></div>
+<div class="tl-step rise d4"><div class="tl-dot"><div class="dot"></div><div class="line"></div></div><div class="tl-body"><h3>A spec and plan per story</h3><p class="txt">51 specs, each written before its code.</p></div></div>
+<div class="tl-step rise d5"><div class="tl-dot"><div class="dot"></div></div><div class="tl-body" style="padding-bottom:0"><h3>Issue → branch → PR</h3><p class="txt">Done means tests pass and a live proof.</p></div></div>
+</div>
+</div>
+<aside>Here's a real example from my home lab: a software supply chain proof of concept. It moves software from the internet, through checks, to systems that can't reach the internet. It ran over several weeks and many sessions, so it's exactly the long-run problem. The spec is a ladder. At the top, an architecture document says why. Under it, a phased plan with three phases, each ending at a gate I can test by hand. Phase 1's gate was reached 13 days after the plan was written. Each phase splits into features, and each feature into stories: 61 so far. Every story has a user story and acceptance criteria, like the malware scan on the left. Look at criterion 4. It's a negative test: a known test virus file has to be rejected. That stops the agent from calling it done just because the happy path runs. Before any code, each story got its own design spec and plan, 51 specs in all. Then one issue, one branch, one pull request per story, with a live proof in the lab. Any new session, days later or after compaction, can read the story's note and pick up exactly where things stand. The model never has to remember the goal. It just has to read it. And that's what let one /goal command drive all of Phase 1, which is the next slide.</aside>
+</section>

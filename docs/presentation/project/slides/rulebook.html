@@ -1,0 +1,17 @@
+<section id="rulebook">
+<div class="head">
+<p class="kicker">Capture 1 · Global rules</p>
+<h2>One rulebook, three models</h2>
+</div>
+<div class="row" style="gap:32px;flex:1">
+<div class="col" style="width:880px;flex:none;gap:24px">
+<div class="panel rise d1"><p class="file">~/.claude/CLAUDE.md · 94 lines</p><p class="code"><span class="h"># Joe's standing instructions (every project)</span><br><span class="h">## Subagents</span><br>- <span class="k">Delegate</span> self-contained work that a prompt<br>  can fully specify, when it's big enough to<br>  be worth the handoff. <span class="d">…</span><br>- <span class="k">Keep inline</span> decisions with me, design<br>  discussion, small or tightly linked edits, <span class="d">…</span><br><span class="h">## Council review</span><br>- Every trade study, design and PR needs a<br>  council review before it's called done.<br><span class="h">## End every piece of work with "Needed From You"</span></p></div>
+<p class="muted">One file holds the rules. The other two point to it and add only what differs for that model.</p>
+</div>
+<div class="col" style="flex:1;gap:16px">
+<div class="panel rise d2"><p class="file">~/.codex/AGENTS.md · 32 lines</p><p class="code"><span class="h"># Joe's standing instructions for Codex<br>  (every project)</span><br>Joe wrote his rules for Claude Code first.<br>This file points you at them, so there is<br>one copy to keep current.<br><span class="h">## What differs for you</span><br>- <span class="k">Hooks don't run for you.</span> Nothing<br>  reminds you. <span class="d">…</span></p></div>
+<div class="panel rise d3"><p class="file">~/.gemini/GEMINI.md · 23 lines</p><p class="code"><span class="h"># Joe's standing instructions for Gemini<br>  (every project)</span><br>Joe's rules live in one file, so there is<br>one copy to keep current: ~/.claude/CLAUDE.md.<br>Claude and GPT follow it too.</p></div>
+</div>
+</div>
+<aside>These are real excerpts from my setup, trimmed, with paths shortened and my pseudonym in place of my name. Each tool reads its own file at the start of every session: Claude Code reads CLAUDE.md, OpenAI's Codex reads AGENTS.md, and Gemini reads GEMINI.md. Instead of three copies that drift apart, CLAUDE.md is the one source. The other two say "go read that", then list only what's different, such as "hooks don't run for you, so nothing will remind you". This matters for context: global rules load into every session, so they must stay short and stable. Mine is 94 lines, about 2,200 tokens. The rules are written as guidance with reasons, not a wall of MUSTs, so the model can still use judgment on unusual problems.</aside>
+</section>

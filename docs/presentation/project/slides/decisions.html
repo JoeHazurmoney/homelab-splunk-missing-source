@@ -1,0 +1,21 @@
+<section id="decisions" class="tone">
+<div class="head">
+<p class="kicker">Capture 4 · Decisions and review</p>
+<h2>Write down why, then let other models check it</h2>
+</div>
+<div class="row" style="gap:64px;flex:1">
+<div class="col" style="width:820px;flex:none;gap:24px">
+<div class="panel rise d1"><p class="file">templates/decision.md</p><p class="code"><span class="h"># DR-NNN: &lt;title&gt;</span><br><span class="h">## The question</span><br><span class="h">## Scope</span><br><span class="h">## What we knew then</span><br>Tag each line with where it came from:<br><span class="k">(Joe said), (checked: &lt;source&gt;),<br>(hearsay), (assumed).</span><br><span class="h">## Options weighed</span><br><span class="h">## The choice, and why</span><br><span class="h">## How firm</span><br><span class="h">## Revisit if</span><br><span class="d">…</span></p></div>
+<p class="muted">Tagging where each fact came from keeps evidence apart from guesses.</p>
+</div>
+<div class="col" style="flex:1;gap:20px">
+<h3>Council review</h3>
+<div class="seats rise d2"><div class="seat"><p>Claude</p><p class="who">reviews alone</p></div><div class="seat"><p>GPT</p><p class="who">reviews alone</p></div><div class="seat"><p>Gemini</p><p class="who">reviews alone</p></div></div>
+<x-shape kind="arrow-down" class="fadein d3" style="background:#A2471A;width:40px;height:44px;align-self:center"></x-shape>
+<p class="verdict rise d3">All three agree, in up to 3 rounds</p>
+<p class="muted rise d4">The author can fix a finding or argue with it, but can't overrule it. Different model families make different mistakes.</p>
+<p class="muted rise d5">This week: 3 rounds, over 30 findings. In round 2, all three seats caught a bug that round 1's fixes had added.</p>
+</div>
+</div>
+<aside>Two habits that matter as much as the memory files. First, decision records. When a choice has real trade-offs, I write down the question, what we knew, the options, the choice, how firm it is, and when to revisit it. Each fact gets a tag for where it came from: I said it, it was checked against a source, it's hearsay, or it's assumed. That keeps a model, or a person, from treating a guess as a fact later. Second, council review. Every design and pull request gets three independent reviewers from three model families: Claude, GPT and Gemini. They don't see each other's answers. The author can fix or dispute a finding but can't overrule it, and we go up to three rounds to reach agreement. Different families catch different mistakes. For a big data analysis, the same move applies: have a second model check the findings against the source before anyone trusts them.</aside>
+</section>
