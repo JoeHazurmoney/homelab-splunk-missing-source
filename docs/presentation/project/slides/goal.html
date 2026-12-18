@@ -1,0 +1,30 @@
+<section id="goal" class="tone foot">
+<div class="head">
+<p class="kicker">/goal · one thread, many turns</p>
+<h2>/goal makes “done” a check, not a feeling</h2>
+</div>
+<div class="row" style="gap:64px;flex:1">
+<div class="loop" style="width:760px;flex:none">
+<div class="lbox rise d1"><p><b>You set a stop condition</b> <span class="muted">· plain words</span></p></div>
+<x-shape kind="arrow-down" class="fadein d2" style="background:#A2471A"></x-shape>
+<div class="lbox rise d2"><p><b>Claude works a turn</b> <span class="muted">· edits, tests, commits</span></p></div>
+<x-shape kind="arrow-down" class="fadein d3" style="background:#A2471A"></x-shape>
+<div class="lbox rise d3"><p><b>A small model judges it</b> <span class="muted">· reads the chat only</span></p></div>
+<x-shape kind="arrow-down" class="fadein d4" style="background:#A2471A"></x-shape>
+<div class="row" style="gap:20px">
+<div class="lbox rise d4" style="flex:1"><p><b>Not met</b> <span class="muted">· next turn</span></p></div>
+<div class="lbox hot rise d5" style="flex:1"><p><b>Met</b> <span class="muted">· stop, report</span></p></div>
+</div>
+<p class="muted rise d6" style="margin-top:16px">Supply chain Phase 1: one goal, three sessions, the longest spanning about 44 hours. Gate 1 passed Dec 4.</p>
+</div>
+<div class="col" style="flex:1;gap:20px">
+<h3>The goal the supply chain build ran on</h3>
+<div class="panel rise d3"><p class="file">/goal · as revised 2026-11-30</p><p class="code"><span class="k">/goal</span> Work through every Phase 1 story<br>until Phase 1 is done. Claude may merge lab<br>GitLab MRs and GitHub PRs. Work independent<br>items in parallel using subagents, one per<br>repo or module. Do dependent steps in order.</p></div>
+<p class="rise d4"><b>Short, because the spec holds the rest.</b> <span class="muted">Each story's acceptance criteria said what done meant.</span></p>
+<p class="rise d5"><b>Show proof.</b> <span class="muted">The judge can't open files or run tests.</span></p>
+<p class="rise d6"><b>Clear the path first.</b> <span class="muted">The goal grants merge rights, so the run never stops to ask.</span></p>
+</div>
+</div>
+<p class="source">Sources: code.claude.com/docs/en/goal · OpenAI cookbook, "Using goals in Codex"</p>
+<aside>The spec keeps a long run pointed. /goal keeps it moving. In Claude Code, you give /goal a stop condition in plain words. Claude works a turn, and then a small, fast model checks whether the condition holds. If not, Claude starts another turn instead of handing control back. It stops when the goal is met, judged impossible, or hits an error it can't recover from. OpenAI's Codex has a /goal command too, with a token budget. The catch is that the judge only reads the conversation. It can't open files or run tests itself. So a goal like "make it work" is weak on its own. On screen is the real goal from the supply chain build: work through every Phase 1 story until Phase 1 is done. It looks vague, but it isn't, because it points at the spec. Every story on the last slide has acceptance criteria, so "done" was already written down, story by story. The goal also grants merge rights and says to run independent work in parallel with subagents, so it never stalled waiting for me. I set it on November 27th. It carried across three sessions, the longest spanning about 44 hours, and Phase 1's gate passed on December 4th. That's what a multi-day run looks like in practice: one goal, a spec underneath it, and sessions that pick up from the notes. For a new goal, I'd also add a turn cap so it can't spin, and ask Claude to show test output the judge can see. This deck was built in one /goal run too.</aside>
+</section>
